@@ -4,6 +4,7 @@ import cors from 'cors';
 import express from 'express';
 import { Server } from 'socket.io';
 import type { ClientToServerEvents, ServerToClientEvents } from '@local-games/shared';
+import { GameEngine } from './gameEngine.js';
 import { detectLocalNetwork } from './network.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -43,14 +44,131 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
   },
 });
 
+const playerSockets = new Map<string, Set<string>>();
+
+function trackPlayerSocket(playerId: string, socketId: string): void {
+  let sockets = playerSockets.get(playerId);
+  if (!sockets) {
+    sockets = new Set<string>();
+    playerSockets.set(playerId, sockets);
+  }
+  sockets.add(socketId);
+}
+
+function untrackSocket(socketId: string): void {
+  for (const [playerId, sockets] of playerSockets.entries()) {
+    if (sockets.delete(socketId) && sockets.size === 0) {
+      playerSockets.delete(playerId);
+    }
+  }
+}
+
+const engine = new GameEngine({
+  onStateChange: (state) => {
+    io.emit('game:state', state);
+  },
+  onPlayerKicked: (playerId, reason) => {
+    const sockets = playerSockets.get(playerId);
+    if (!sockets) return;
+    for (const socketId of sockets) {
+      const target = io.sockets.sockets.get(socketId);
+      if (target) {
+        target.emit('player:kicked', { playerId, reason });
+        setTimeout(() => {
+          target.disconnect(true);
+        }, 50);
+      }
+    }
+    playerSockets.delete(playerId);
+  },
+});
+
 io.on('connection', (socket) => {
   socket.on('host:join', () => {
     void socket.join('hosts');
+    socket.emit('game:state', engine.getPublicState());
   });
+
+  socket.on('host:update_config', (config, ack) => {
+    const res = engine.updateConfig(config);
+    ack?.(res);
+  });
+
+  socket.on('host:start_game', (ack) => {
+    const res = engine.startGame();
+    ack?.(res);
+  });
+
+  socket.on('host:kick_player', (payload, ack) => {
+    const res = engine.kickPlayer(payload.playerId);
+    ack?.(res);
+  });
+
+  socket.on('host:restart_game', (ack) => {
+    const res = engine.restartGame();
+    ack?.(res);
+  });
+
+  socket.on('host:return_to_lobby', (ack) => {
+    const res = engine.returnToLobby();
+    ack?.(res);
+  });
+
+  socket.on('player:join', (payload, ack) => {
+    const res = engine.joinPlayer(payload.playerId, payload.name, socket.id);
+    if (res.ok && res.playerId && res.name) {
+      trackPlayerSocket(res.playerId, socket.id);
+      socket.emit('player:session', { playerId: res.playerId, name: res.name });
+      socket.emit('game:state', engine.getPublicState());
+    }
+    ack?.(res);
+  });
+
+  socket.on('player:reconnect', (payload, ack) => {
+    const res = engine.reconnectPlayer(payload.playerId, socket.id);
+    if (res.ok && res.playerId && res.name) {
+      trackPlayerSocket(res.playerId, socket.id);
+      socket.emit('player:session', { playerId: res.playerId, name: res.name });
+      socket.emit('game:state', engine.getPublicState());
+    }
+    ack?.(res);
+  });
+
+  socket.on('master:submit_answer', (payload, ack) => {
+    const res = engine.submitMasterAnswer(payload.playerId, payload.mode, payload.answer);
+    ack?.(res);
+  });
+
+  socket.on('master:end_round_early', (payload, ack) => {
+    const res = engine.endRoundEarly(payload.playerId);
+    ack?.(res);
+  });
+
+  socket.on('player:submit_answer', (payload, ack) => {
+    const res = engine.submitPlayerAnswer(payload.playerId, payload.answer);
+    ack?.(res);
+  });
+
+  socket.on('disconnect', () => {
+    untrackSocket(socket.id);
+    engine.disconnectSocket(socket.id);
+  });
+});
+
+process.on('SIGINT', () => {
+  engine.dispose();
+  httpServer.close(() => process.exit(0));
+});
+
+process.on('SIGTERM', () => {
+  engine.dispose();
+  httpServer.close(() => process.exit(0));
 });
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   const network = detectLocalNetwork(PORT);
-  console.log(`local-games server listening on ${network.url} (interface: ${network.interfaceName ?? 'loopback'})`);
+  console.log(
+    `local-games server listening on ${network.url} (interface: ${network.interfaceName ?? 'loopback'})`,
+  );
   console.log(`Host panel: ${network.url}/host`);
 });
