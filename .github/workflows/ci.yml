@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - develop
+  pull_request:
+    branches:
+      - develop
+      - main
+
+jobs:
+  validate:
+    name: Lint, Test, Build & Offline Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run linter (Oxlint)
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build workspaces (shared, client, server)
+        run: npm run build
+
+      - name: Audit 100% offline rule (zero external URLs)
+        run: |
+          if grep -rnE 'https?://' client/index.html client/src | grep -vE 'http://www\.w3\.org/(2000/svg|1999/xlink)'; then
+            echo "Erro: URL externa detectada em client/index.html ou client/src!"
+            exit 1
+          fi
+          echo "Auditoria offline OK: nenhuma URL externa encontrada."

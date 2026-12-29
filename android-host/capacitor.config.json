@@ -1,0 +1,14 @@
+{
+  "appId": "com.localgames.host",
+  "appName": "Local Games Host",
+  "webDir": "nodejs-assets",
+  "server": {
+    "cleartext": true
+  },
+  "plugins": {
+    "Nodejs": {
+      "nodeDir": "nodejs-project",
+      "startMode": "auto"
+    }
+  }
+}
