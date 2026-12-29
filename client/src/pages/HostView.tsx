@@ -37,6 +37,7 @@ import { PlayerQueueList } from '../components/PlayerQueueList.tsx';
 import { QrModal } from '../components/QrModal.tsx';
 import { clearStoredHostPin, readStoredHostPin } from '../lib/hostAuth.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
+import { ImpostorHostView } from '../modes/impostor/ImpostorHostView.tsx';
 import { MasterHostView } from '../modes/master/MasterHostView.tsx';
 import { MostLikelyHostView } from '../modes/mostLikely/MostLikelyHostView.tsx';
 import { NeverHaveIEverHostView } from '../modes/neverHaveIEver/NeverHaveIEverHostView.tsx';
@@ -598,6 +599,15 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
             <NeverHaveIEverHostView
               players={roomState.players}
               config={roomState.modeConfig as NeverHaveIEverConfig}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+              onHostAction={handleHostModeAction}
+            />
+          )}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.IMPOSTOR && (
+            <ImpostorHostView
+              players={roomState.players}
               modeState={modeState}
               onSelectPlayer={setSelectedPlayer}
               onHostAction={handleHostModeAction}

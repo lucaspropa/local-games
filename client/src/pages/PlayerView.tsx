@@ -36,6 +36,7 @@ import {
   savePlayerName,
 } from '../lib/playerId.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
+import { ImpostorPlayerView } from '../modes/impostor/ImpostorPlayerView.tsx';
 import { MasterPlayerView } from '../modes/master/MasterPlayerView.tsx';
 import { MostLikelyPlayerView } from '../modes/mostLikely/MostLikelyPlayerView.tsx';
 import { NeverHaveIEverPlayerView } from '../modes/neverHaveIEver/NeverHaveIEverPlayerView.tsx';
@@ -678,6 +679,16 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
               onAction={sendModeAction}
             />
           )}
+
+        {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.IMPOSTOR && (
+          <ImpostorPlayerView
+            playerId={playerId}
+            players={roomState.players}
+            modeState={modeState}
+            connected={connected}
+            onAction={sendModeAction}
+          />
+        )}
       </main>
 
       <ScoreboardModal

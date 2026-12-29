@@ -1,12 +1,14 @@
 import {
   GameModeId,
   type AnyModeConfig,
+  type ImpostorConfig,
   type MasterConfig,
   type MostLikelyConfig,
   type NeverHaveIEverConfig,
   type StopConfig,
   type WhoAmIConfig,
 } from '@local-games/shared';
+import { ImpostorConfigPanel } from '../modes/impostor/ImpostorConfigPanel.tsx';
 import { MasterConfigPanel } from '../modes/master/MasterConfigPanel.tsx';
 import { MostLikelyConfigPanel } from '../modes/mostLikely/MostLikelyConfigPanel.tsx';
 import { NeverHaveIEverConfigPanel } from '../modes/neverHaveIEver/NeverHaveIEverConfigPanel.tsx';
@@ -57,6 +59,13 @@ export function ModeConfigPanel({
       return (
         <NeverHaveIEverConfigPanel
           config={modeConfig as NeverHaveIEverConfig}
+          onUpdateConfig={(patch) => onUpdateConfig(patch)}
+        />
+      );
+    case GameModeId.IMPOSTOR:
+      return (
+        <ImpostorConfigPanel
+          config={modeConfig as ImpostorConfig}
           onUpdateConfig={(patch) => onUpdateConfig(patch)}
         />
       );

@@ -361,6 +361,63 @@ export interface NeverHaveIEverModeState {
   phaseEndsAt: number | null;
 }
 
+// ---------- IMPOSTOR ----------
+
+export const ImpostorPhase = {
+  REVEAL_ROLE: 'REVEAL_ROLE',
+  CLUES_AND_DISCUSSION: 'CLUES_AND_DISCUSSION',
+  VOTING: 'VOTING',
+  IMPOSTOR_GUESS: 'IMPOSTOR_GUESS',
+  ROUND_RESULT: 'ROUND_RESULT',
+} as const;
+
+export type ImpostorPhase = (typeof ImpostorPhase)[keyof typeof ImpostorPhase];
+
+export interface ImpostorConfig {
+  impostorCount: 1 | 2;
+  showCategoryToImpostor: boolean;
+  totalRounds: number;
+}
+
+export const DEFAULT_IMPOSTOR_CONFIG: ImpostorConfig = {
+  impostorCount: 1,
+  showCategoryToImpostor: true,
+  totalRounds: 5,
+};
+
+export interface ImpostorVoteTally {
+  targetId: string | null;
+  targetName: string;
+  votes: number;
+}
+
+export type ImpostorOutcome =
+  | 'INNOCENTS_WIN'
+  | 'IMPOSTOR_ESCAPED'
+  | 'IMPOSTOR_GUESSED'
+  | null;
+
+export interface ImpostorModeState {
+  mode: typeof GameModeId.IMPOSTOR;
+  phase: ImpostorPhase;
+  roundNumber: number;
+  totalRounds: number;
+  myRole: 'IMPOSTOR' | 'INNOCENT' | null;
+  myConfirmedRole: boolean;
+  secretWord: string | null;
+  categoryHint: string | null;
+  votingRequestsCount: number;
+  votingRequestsNeeded: number;
+  myRequestedVoting: boolean;
+  myVote: string | null | undefined;
+  caughtImpostorId: string | null;
+  impostorIds: string[];
+  voteTally: ImpostorVoteTally[];
+  impostorGuess: string | null;
+  outcome: ImpostorOutcome;
+  phaseEndsAt: number | null;
+}
+
 // ---------- UNIONS ----------
 
 export type AnyModeConfig =
@@ -368,14 +425,16 @@ export type AnyModeConfig =
   | StopConfig
   | WhoAmIConfig
   | MostLikelyConfig
-  | NeverHaveIEverConfig;
+  | NeverHaveIEverConfig
+  | ImpostorConfig;
 
 export type AnyModeState =
   | MasterModeState
   | StopModeState
   | WhoAmIModeState
   | MostLikelyModeState
-  | NeverHaveIEverModeState;
+  | NeverHaveIEverModeState
+  | ImpostorModeState;
 
 export interface RoomState {
   selectedMode: GameModeId;

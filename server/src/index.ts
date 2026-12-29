@@ -8,6 +8,7 @@ import type {
   ClientToServerEvents,
   ServerToClientEvents,
 } from '@local-games/shared';
+import { ImpostorModeEngine } from './modes/impostor.js';
 import { MasterModeEngine } from './modes/master.js';
 import { MostLikelyModeEngine } from './modes/mostLikely.js';
 import { NeverHaveIEverModeEngine } from './modes/neverHaveIEver.js';
@@ -125,6 +126,7 @@ const roomManager = new RoomManager({
     new WhoAmIModeEngine(runtimeDeps),
     new MostLikelyModeEngine(runtimeDeps),
     new NeverHaveIEverModeEngine(runtimeDeps),
+    new ImpostorModeEngine(runtimeDeps),
   ],
   onStateChange: () => {
     for (const socketId of io.sockets.sockets.keys()) {
