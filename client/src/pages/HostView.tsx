@@ -25,6 +25,7 @@ import {
   type NetworkInfo,
   type RoomPlayer,
   type RoomState,
+  type StopConfig,
 } from '@local-games/shared';
 import { HostPinGate } from '../components/HostPinGate.tsx';
 import { KickDialog } from '../components/KickDialog.tsx';
@@ -35,6 +36,7 @@ import { QrModal } from '../components/QrModal.tsx';
 import { clearStoredHostPin, readStoredHostPin } from '../lib/hostAuth.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
 import { MasterHostView } from '../modes/master/MasterHostView.tsx';
+import { StopHostView } from '../modes/stop/StopHostView.tsx';
 
 interface HostViewProps {
   onSwitchToPlayer: () => void;
@@ -215,6 +217,13 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
     setSelectedPlayer(null);
     setErrorMsg(null);
     socketRef.current?.emit('host:kick_player', { playerId }, (res) => {
+      if (!res.ok && res.error) setErrorMsg(res.error);
+    });
+  };
+
+  const handleHostModeAction = (type: string, payload?: unknown) => {
+    setErrorMsg(null);
+    socketRef.current?.emit('host:mode_action', { type, payload }, (res) => {
       if (!res.ok && res.error) setErrorMsg(res.error);
     });
   };
@@ -548,6 +557,16 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
               config={roomState.modeConfig as MasterConfig}
               modeState={modeState}
               onSelectPlayer={setSelectedPlayer}
+            />
+          )}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.STOP && (
+            <StopHostView
+              players={roomState.players}
+              config={roomState.modeConfig as StopConfig}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+              onHostAction={handleHostModeAction}
             />
           )}
         </main>

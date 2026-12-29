@@ -1,5 +1,5 @@
 import { Trophy, X } from 'lucide-react';
-import { GAME_MODES, GameModeId, type RoomPlayer, type RoomState } from '@local-games/shared';
+import { GAME_MODES, type RoomPlayer, type RoomState } from '@local-games/shared';
 import { PlayerQueueList } from './PlayerQueueList.tsx';
 
 interface ScoreboardModalProps {
@@ -23,9 +23,10 @@ export function ScoreboardModal({
 
   const modeInfo = GAME_MODES.find((m) => m.id === roomState.selectedMode);
   const masterId =
-    roomState.modeState?.mode === GameModeId.MASTER ||
-    (roomState.modeState !== null && 'masterId' in roomState.modeState)
-      ? (roomState.modeState.masterId ?? null)
+    roomState.modeState !== null &&
+    'masterId' in roomState.modeState &&
+    typeof roomState.modeState.masterId === 'string'
+      ? roomState.modeState.masterId
       : null;
 
   return (

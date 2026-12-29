@@ -1,5 +1,11 @@
-import { GameModeId, type AnyModeConfig, type MasterConfig } from '@local-games/shared';
+import {
+  GameModeId,
+  type AnyModeConfig,
+  type MasterConfig,
+  type StopConfig,
+} from '@local-games/shared';
 import { MasterConfigPanel } from '../modes/master/MasterConfigPanel.tsx';
+import { StopConfigPanel } from '../modes/stop/StopConfigPanel.tsx';
 
 interface ModeConfigPanelProps {
   selectedMode: GameModeId;
@@ -17,6 +23,13 @@ export function ModeConfigPanel({
       return (
         <MasterConfigPanel
           config={modeConfig as MasterConfig}
+          onUpdateConfig={(patch) => onUpdateConfig(patch)}
+        />
+      );
+    case GameModeId.STOP:
+      return (
+        <StopConfigPanel
+          config={modeConfig as StopConfig}
           onUpdateConfig={(patch) => onUpdateConfig(patch)}
         />
       );

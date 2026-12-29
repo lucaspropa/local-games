@@ -123,11 +123,108 @@ export interface MasterModeState {
   answersByPlayer: Record<string, string | null>;
 }
 
+// ---------- STOP ----------
+
+export interface StopPreset {
+  id: 'CLASSIC' | 'POP_GEEK' | 'CHAOS';
+  name: string;
+  categories: string[];
+}
+
+export const STOP_PRESETS: readonly StopPreset[] = [
+  {
+    id: 'CLASSIC',
+    name: 'Clássico',
+    categories: ['Nome', 'Animal', 'Objeto', 'Cor', 'CEP (Cidade/Estado/País)', 'Fruta'],
+  },
+  {
+    id: 'POP_GEEK',
+    name: 'Pop/Geek',
+    categories: ['Filme/Série', 'Jogo', 'Personagem', 'Banda/Artista', 'Superpoder', 'App/Site'],
+  },
+  {
+    id: 'CHAOS',
+    name: 'Caos',
+    categories: [
+      'Desculpa esfarrapada',
+      'Coisa que dá vergonha',
+      'Nome de pet bizarro',
+      'Sabor de pizza proibido',
+      'Presente ruim',
+      'Gíria ou bordão',
+    ],
+  },
+] as const;
+
+export const StopPhase = {
+  WRITING: 'WRITING',
+  AUDITING: 'AUDITING',
+  ROUND_SUMMARY: 'ROUND_SUMMARY',
+} as const;
+
+export type StopPhase = (typeof StopPhase)[keyof typeof StopPhase];
+
+export interface StopConfig {
+  categories: string[];
+  roundDurationSec: number;
+  totalRounds: number;
+  excludeRareLetters: boolean;
+  minStopDelaySec: number;
+}
+
+export const DEFAULT_STOP_CONFIG: StopConfig = {
+  categories: [...(STOP_PRESETS[0]?.categories ?? ['Nome', 'Animal', 'Objeto', 'Cor'])],
+  roundDurationSec: 90,
+  totalRounds: 5,
+  excludeRareLetters: true,
+  minStopDelaySec: 10,
+};
+
+export interface StopAuditEntry {
+  playerId: string;
+  playerName: string;
+  answer: string;
+  contestedBy: string[];
+  invalidated: boolean;
+  contestThreshold: number;
+}
+
+export interface StopRoundSummaryItem {
+  category: string;
+  answer: string;
+  points: number;
+  status: 'unique' | 'duplicate' | 'contested' | 'empty';
+}
+
+export interface StopRoundSummaryEntry {
+  playerId: string;
+  playerName: string;
+  totalPoints: number;
+  items: StopRoundSummaryItem[];
+}
+
+export interface StopModeState {
+  mode: typeof GameModeId.STOP;
+  phase: StopPhase;
+  roundNumber: number;
+  totalRounds: number;
+  letter: string;
+  usedLetters: string[];
+  categories: string[];
+  phaseEndsAt: number | null;
+  stopAvailableAt: number | null;
+  stoppedByPlayerId: string | null;
+  myDraft: Record<string, string>;
+  auditCategoryIndex: number;
+  auditEntries: StopAuditEntry[];
+  roundSummary: StopRoundSummaryEntry[];
+}
+
 // ---------- UNIONS ----------
 
-export type AnyModeConfig = MasterConfig;
+export type AnyModeConfig = MasterConfig | StopConfig;
 
-export type AnyModeState = MasterModeState;
+export type AnyModeState = MasterModeState | StopModeState;
 
 export interface RoomState {
   selectedMode: GameModeId;

@@ -23,6 +23,7 @@ import {
   type NetworkInfo,
   type RoomPlayer,
   type RoomState,
+  type StopConfig,
 } from '@local-games/shared';
 import { HostControlsModal } from '../components/HostControlsModal.tsx';
 import { KickDialog } from '../components/KickDialog.tsx';
@@ -36,6 +37,7 @@ import {
 } from '../lib/playerId.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
 import { MasterPlayerView } from '../modes/master/MasterPlayerView.tsx';
+import { StopPlayerView } from '../modes/stop/StopPlayerView.tsx';
 
 interface PlayerViewProps {
   onSwitchToHost: () => void;
@@ -625,6 +627,17 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
             playerId={playerId}
             players={roomState.players}
             config={roomState.modeConfig as MasterConfig}
+            modeState={modeState}
+            connected={connected}
+            onAction={sendModeAction}
+          />
+        )}
+
+        {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.STOP && (
+          <StopPlayerView
+            playerId={playerId}
+            players={roomState.players}
+            config={roomState.modeConfig as StopConfig}
             modeState={modeState}
             connected={connected}
             onAction={sendModeAction}
