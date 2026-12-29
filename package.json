@@ -4,6 +4,7 @@
   "description": "Offline-first LAN multiplayer games",
   "main": "server/dist/index.js",
   "scripts": {
+    "pretest": "npm --workspace=shared run build",
     "test": "npm --workspace=server run test",
     "lint": "oxlint -c .oxlintrc.json shared/src server/src client/src",
     "dev:server": "npm --workspace=server run dev",

@@ -2,3 +2,11 @@
 dist/
 .env
 *.log
+*.apk
+*.aab
+*.keystore
+*.jks
+android-host/android/app/build/
+android-host/android/.gradle/
+android-host/nodejs-assets/nodejs-project/main.js
+android-host/nodejs-assets/nodejs-project/public/

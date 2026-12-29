@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Local Games Host</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #020617;
+        color: #f1f5f9;
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          Roboto, sans-serif;
+        padding: 24px;
+        text-align: center;
+      }
+      .card {
+        width: 100%;
+        max-width: 360px;
+        border: 1px solid #1e293b;
+        background: #0f172a;
+        border-radius: 24px;
+        padding: 28px 24px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 24px;
+      }
+      p {
+        margin: 0;
+        font-size: 14px;
+        color: #94a3b8;
+      }
+      .spinner {
+        width: 36px;
+        height: 36px;
+        margin: 0 auto 16px;
+        border: 3px solid #334155;
+        border-top-color: #6366f1;
+        border-radius: 9999px;
+        animation: spin 0.9s linear infinite;
+      }
+      button {
+        margin-top: 18px;
+        width: 100%;
+        border: 0;
+        border-radius: 14px;
+        background: #6366f1;
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 15px;
+        padding: 12px 16px;
+        cursor: pointer;
+        display: none;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div id="spinner" class="spinner"></div>
+      <h1>Local Games Host</h1>
+      <p id="status">Iniciando servidor local embutido...</p>
+      <button id="retry" type="button">Tentar novamente</button>
+    </main>
+    <script>
+      const HEALTH_URL = 'http://127.0.0.1:3000/api/health';
+      const HOST_URL = 'http://127.0.0.1:3000/host';
+      const MAX_ATTEMPTS = 40;
+      const statusEl = document.getElementById('status');
+      const spinnerEl = document.getElementById('spinner');
+      const retryEl = document.getElementById('retry');
+      let attempts = 0;
+
+      async function checkServer() {
+        attempts += 1;
+        try {
+          const res = await fetch(HEALTH_URL, { cache: 'no-store' });
+          if (res.ok) {
+            statusEl.textContent = 'Servidor pronto! Abrindo painel do Host...';
+            window.location.replace(HOST_URL);
+            return;
+          }
+        } catch (_err) {
+          // Server still starting
+        }
+
+        if (attempts >= MAX_ATTEMPTS) {
+          spinnerEl.style.display = 'none';
+          statusEl.textContent =
+            'O servidor demorou para responder. Verifique se a porta 3000 está livre.';
+          retryEl.style.display = 'block';
+          return;
+        }
+
+        window.setTimeout(checkServer, 500);
+      }
+
+      retryEl.addEventListener('click', () => {
+        attempts = 0;
+        spinnerEl.style.display = 'block';
+        retryEl.style.display = 'none';
+        statusEl.textContent = 'Reconectando ao servidor local...';
+        void checkServer();
+      });
+
+      void checkServer();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+node_modules/
+*.apk
+*.aab
+*.keystore
+*.jks
+android/app/build/
+android/.gradle/
+android/app/src/main/assets/public/
+nodejs-assets/nodejs-project/main.js
+nodejs-assets/nodejs-project/public/

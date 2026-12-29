@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import cors from 'cors';
@@ -21,7 +22,12 @@ import { RoomManager } from './roomManager.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST_PIN = (process.env.HOST_PIN ?? '1701').trim();
-const CLIENT_DIST_DIR = path.resolve(__dirname, '../../client/dist');
+const EMBEDDED_PUBLIC_DIR = path.join(__dirname, 'public');
+const CLIENT_DIST_DIR =
+  process.env.CLIENT_DIST_DIR ??
+  (fs.existsSync(path.join(EMBEDDED_PUBLIC_DIR, 'index.html'))
+    ? EMBEDDED_PUBLIC_DIR
+    : path.resolve(__dirname, '../../client/dist'));
 
 const app = express();
 app.use(cors());
