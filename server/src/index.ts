@@ -101,9 +101,11 @@ const engine = new GameEngine({
       const target = io.sockets.sockets.get(socketId);
       if (target) {
         target.emit('player:kicked', { playerId, reason });
-        setTimeout(() => {
-          target.disconnect(true);
-        }, 50);
+        if (!authorizedHostSockets.has(socketId)) {
+          setTimeout(() => {
+            target.disconnect(true);
+          }, 50);
+        }
       }
     }
     playerSockets.delete(playerId);

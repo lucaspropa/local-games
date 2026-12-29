@@ -300,6 +300,53 @@ describe('GameEngine MASTER mode', () => {
     assert.equal(p3?.orderIndex, 2);
   });
 
+  it('exposes live scoreboard and submission status without leaking answers before REVEAL_ANSWER', () => {
+    const { engine } = createHarness(0);
+    joinDefaultPlayers(engine);
+    engine.startGame();
+
+    const choosingState = engine.getPublicState();
+    assert.equal(choosingState.phase, GamePhase.MASTER_CHOOSING);
+    assert.equal(choosingState.round.masterId, 'p1');
+    assert.equal(choosingState.round.revealedAnswer, null);
+    assert.deepEqual(
+      choosingState.players.map((p) => ({
+        id: p.id,
+        orderIndex: p.orderIndex,
+        score: p.score,
+        hasSubmitted: p.hasSubmitted,
+        lastAnswer: p.lastAnswer,
+      })),
+      [
+        { id: 'p1', orderIndex: 0, score: 0, hasSubmitted: false, lastAnswer: null },
+        { id: 'p2', orderIndex: 1, score: 0, hasSubmitted: false, lastAnswer: null },
+        { id: 'p3', orderIndex: 2, score: 0, hasSubmitted: false, lastAnswer: null },
+      ],
+    );
+
+    engine.submitMasterAnswer('p1', AnswerMode.FREE_TEXT, 'Segredo do Mestre');
+    engine.submitPlayerAnswer('p2', 'Segredo do Mestre');
+
+    const answeringState = engine.getPublicState();
+    assert.equal(answeringState.phase, GamePhase.PLAYERS_ANSWERING);
+    assert.equal(answeringState.round.revealedAnswer, null);
+    assert.equal(answeringState.players.find((p) => p.id === 'p1')?.hasSubmitted, true);
+    assert.equal(answeringState.players.find((p) => p.id === 'p2')?.hasSubmitted, true);
+    assert.equal(answeringState.players.find((p) => p.id === 'p3')?.hasSubmitted, false);
+    assert.equal(
+      answeringState.players.every((p) => p.lastAnswer === null),
+      true,
+    );
+
+    engine.submitPlayerAnswer('p3', 'Outra coisa');
+    const revealState = engine.getPublicState();
+    assert.equal(revealState.phase, GamePhase.REVEAL_ANSWER);
+    assert.equal(revealState.round.revealedAnswer, 'Segredo do Mestre');
+    assert.equal(revealState.players.find((p) => p.id === 'p2')?.lastAnswer, 'Segredo do Mestre');
+    assert.equal(revealState.players.find((p) => p.id === 'p3')?.lastAnswer, 'Outra coisa');
+    assert.equal(revealState.players.find((p) => p.id === 'p1')?.lastAnswer, null);
+  });
+
   it('transitions to GAME_OVER when targetScore is reached and restarts cleanly', () => {
     const { engine, clock } = createHarness(0);
     joinDefaultPlayers(engine);

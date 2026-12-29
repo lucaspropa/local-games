@@ -1,8 +1,8 @@
 import { AlertCircle, ArrowRight, Delete, Lock } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import type { ActionResult } from '@local-games/shared';
+import { saveStoredHostPin } from '../lib/hostAuth.ts';
 
-export const HOST_PIN_STORAGE_KEY = 'local-games:host-pin';
 const MAX_PIN_LENGTH = 8;
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
@@ -51,11 +51,7 @@ export function HostPinGate({ onAuthenticated, initialError = null }: HostPinGat
       const data = (await response.json().catch(() => null)) as ActionResult | null;
 
       if (response.ok && data?.ok) {
-        try {
-          window.sessionStorage.setItem(HOST_PIN_STORAGE_KEY, trimmed);
-        } catch {
-          // Ignore sessionStorage restrictions
-        }
+        saveStoredHostPin(trimmed);
         onAuthenticated(trimmed);
         return;
       }

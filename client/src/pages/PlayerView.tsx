@@ -5,8 +5,13 @@ import {
   EyeOff,
   FastForward,
   Medal,
+  Menu,
+  Monitor,
+  QrCode,
   Send,
+  Settings2,
   Trophy,
+  UserCog,
   UserX,
   Users,
   Wifi,
@@ -19,14 +24,27 @@ import {
   GamePhase,
   MULTIPLE_CHOICE_OPTIONS,
   type GameState,
+  type MasterConfig,
   type MultipleChoiceOption,
+  type NetworkInfo,
+  type PlayerPublicState,
 } from '@local-games/shared';
+import { HostControlsModal } from '../components/HostControlsModal.tsx';
+import { KickDialog } from '../components/KickDialog.tsx';
+import { PlayerQueueList } from '../components/PlayerQueueList.tsx';
+import { QrModal } from '../components/QrModal.tsx';
+import { ScoreboardModal } from '../components/ScoreboardModal.tsx';
+import { clearStoredHostPin, readStoredHostPin } from '../lib/hostAuth.ts';
 import {
   getOrCreatePlayerId,
   getSavedPlayerName,
   savePlayerName,
 } from '../lib/playerId.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
+
+interface PlayerViewProps {
+  onSwitchToHost: () => void;
+}
 
 const INITIAL_GAME_STATE: GameState = {
   phase: GamePhase.LOBBY,
@@ -44,7 +62,7 @@ const INITIAL_GAME_STATE: GameState = {
   winnerIds: [],
 };
 
-export function PlayerView() {
+export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
   const [playerId] = useState(() => getOrCreatePlayerId());
   const socketRef = useRef<GameSocket | null>(null);
   const lastPhaseRef = useRef<GamePhase>(GamePhase.LOBBY);
@@ -61,6 +79,19 @@ export function PlayerView() {
 
   const [gameState, setGameState] = useState<GameState>(INITIAL_GAME_STATE);
 
+  // Scoreboard modal (for all players)
+  const [scoreboardOpen, setScoreboardOpen] = useState(false);
+
+  // Integrated Host controls (only when authenticated via PIN in sessionStorage)
+  const [isHostAuthorized, setIsHostAuthorized] = useState(false);
+  const [networkInfo, setNetworkInfo] = useState<NetworkInfo | null>(null);
+  const [hostMenuOpen, setHostMenuOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [managePlayersOpen, setManagePlayersOpen] = useState(false);
+  const [hostControlsOpen, setHostControlsOpen] = useState(false);
+  const [hostErrorMsg, setHostErrorMsg] = useState<string | null>(null);
+  const [selectedPlayerForKick, setSelectedPlayerForKick] = useState<PlayerPublicState | null>(null);
+
   // Master input state (cleared immediately on confirm so answer is hidden)
   const [masterOption, setMasterOption] = useState<MultipleChoiceOption | null>(null);
   const [masterFreeText, setMasterFreeText] = useState('');
@@ -70,12 +101,40 @@ export function PlayerView() {
   const [answerFreeText, setAnswerFreeText] = useState('');
 
   useEffect(() => {
+    let active = true;
     const socket = createGameSocket();
     socketRef.current = socket;
 
+    const loadNetworkInfo = async () => {
+      try {
+        const res = await fetch('/api/network-info');
+        if (!res.ok) return;
+        const data = (await res.json()) as NetworkInfo;
+        if (active) setNetworkInfo(data);
+      } catch {
+        // Fallback uses window.location.origin
+      }
+    };
+
     const handleConnect = () => {
       setConnected(true);
+
+      const storedPin = readStoredHostPin();
+      if (storedPin) {
+        socket.emit('host:join', { pin: storedPin }, (res) => {
+          if (!active) return;
+          if (res.ok) {
+            setIsHostAuthorized(true);
+            void loadNetworkInfo();
+          } else {
+            clearStoredHostPin();
+            setIsHostAuthorized(false);
+          }
+        });
+      }
+
       socket.emit('player:reconnect', { playerId }, (res) => {
+        if (!active) return;
         if (res.ok && res.name) {
           setJoined(true);
           setPlayerName(res.name);
@@ -117,6 +176,9 @@ export function PlayerView() {
       }
 
       setGameState(state);
+      setSelectedPlayerForKick((prev) =>
+        prev ? (state.players.find((p) => p.id === prev.id) ?? null) : null,
+      );
     };
 
     const handleKicked = (payload: { playerId: string; reason: string }) => {
@@ -137,6 +199,7 @@ export function PlayerView() {
     socket.on('player:kicked', handleKicked);
 
     return () => {
+      active = false;
       socket.off('connect', handleConnect);
       socket.off('disconnect', handleDisconnect);
       socket.off('player:session', handleSession);
@@ -230,7 +293,6 @@ export function PlayerView() {
     socketRef.current?.emit('master:submit_answer', { playerId, mode, answer }, (res) => {
       setSubmitting(false);
       if (res.ok) {
-        // Immediately hide the Master's selected answer
         setMasterOption(null);
         setMasterFreeText('');
       } else {
@@ -269,6 +331,170 @@ export function PlayerView() {
     });
   };
 
+  // Host actions (only emitted when isHostAuthorized is true)
+  const handleHostUpdateConfig = (patch: Partial<MasterConfig>) => {
+    setHostErrorMsg(null);
+    socketRef.current?.emit('host:update_config', patch, (res) => {
+      if (!res.ok && res.error) setHostErrorMsg(res.error);
+    });
+  };
+
+  const handleHostStartGame = () => {
+    setHostErrorMsg(null);
+    socketRef.current?.emit('host:start_game', (res) => {
+      if (res.ok) {
+        setHostControlsOpen(false);
+      } else if (res.error) {
+        setHostErrorMsg(res.error);
+      }
+    });
+  };
+
+  const handleHostRestartGame = () => {
+    setHostErrorMsg(null);
+    socketRef.current?.emit('host:restart_game', (res) => {
+      if (res.ok) {
+        setHostControlsOpen(false);
+      } else if (res.error) {
+        setHostErrorMsg(res.error);
+      }
+    });
+  };
+
+  const handleHostReturnToLobby = () => {
+    setHostErrorMsg(null);
+    socketRef.current?.emit('host:return_to_lobby', (res) => {
+      if (res.ok) {
+        setHostControlsOpen(false);
+      } else if (res.error) {
+        setHostErrorMsg(res.error);
+      }
+    });
+  };
+
+  const handleHostConfirmKick = (targetPlayerId: string) => {
+    setSelectedPlayerForKick(null);
+    setHostErrorMsg(null);
+    socketRef.current?.emit('host:kick_player', { playerId: targetPlayerId }, (res) => {
+      if (!res.ok && res.error) setHostErrorMsg(res.error);
+    });
+  };
+
+  const renderHostBurgerMenu = () => {
+    if (!isHostAuthorized) return null;
+
+    return (
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setHostMenuOpen((prev) => !prev)}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-200 transition hover:bg-indigo-500/25"
+          aria-label="Abrir menu do Host"
+          aria-expanded={hostMenuOpen}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+
+        {hostMenuOpen && (
+          <div className="absolute top-11 left-0 z-50 w-64 rounded-2xl border border-slate-700 bg-slate-900 p-2 shadow-2xl">
+            <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+              Menu do Host
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setHostMenuOpen(false);
+                setQrModalOpen(true);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-100 transition hover:bg-slate-800"
+            >
+              <QrCode className="h-4 w-4 text-amber-400" />
+              QR Code
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHostMenuOpen(false);
+                setManagePlayersOpen(true);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-100 transition hover:bg-slate-800"
+            >
+              <UserCog className="h-4 w-4 text-rose-400" />
+              Gerenciar Jogadores
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHostMenuOpen(false);
+                setHostErrorMsg(null);
+                setHostControlsOpen(true);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-100 transition hover:bg-slate-800"
+            >
+              <Settings2 className="h-4 w-4 text-indigo-400" />
+              Controles da Sala
+            </button>
+            <div className="my-1.5 border-t border-slate-800" />
+            <button
+              type="button"
+              onClick={() => {
+                setHostMenuOpen(false);
+                onSwitchToHost();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-emerald-300 transition hover:bg-slate-800"
+            >
+              <Monitor className="h-4 w-4 text-emerald-400" />
+              Tela Dedicada de Host
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderHostModals = () => {
+    if (!isHostAuthorized) return null;
+
+    return (
+      <>
+        <QrModal
+          open={qrModalOpen}
+          networkInfo={networkInfo}
+          onClose={() => setQrModalOpen(false)}
+        />
+
+        <ScoreboardModal
+          open={managePlayersOpen}
+          gameState={gameState}
+          title="Gerenciar Jogadores"
+          highlightPlayerId={joined ? playerId : null}
+          onSelectPlayer={(player) => {
+            setManagePlayersOpen(false);
+            setSelectedPlayerForKick(player);
+          }}
+          onClose={() => setManagePlayersOpen(false)}
+        />
+
+        <HostControlsModal
+          open={hostControlsOpen}
+          gameState={gameState}
+          errorMsg={hostErrorMsg}
+          onUpdateConfig={handleHostUpdateConfig}
+          onStartGame={handleHostStartGame}
+          onRestartGame={handleHostRestartGame}
+          onReturnToLobby={handleHostReturnToLobby}
+          onClose={() => setHostControlsOpen(false)}
+        />
+
+        <KickDialog
+          player={selectedPlayerForKick}
+          onClose={() => setSelectedPlayerForKick(null)}
+          onConfirmKick={handleHostConfirmKick}
+        />
+      </>
+    );
+  };
+
   const renderConnectionBanner = () => {
     if (connected) return null;
     return (
@@ -278,6 +504,30 @@ export function PlayerView() {
       </div>
     );
   };
+
+  const renderWaitingStatusList = () => (
+    <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
+          <Users className="h-4 w-4 text-slate-400" />
+          <span>Status da Rodada</span>
+        </div>
+        {gameState.phase === GamePhase.PLAYERS_ANSWERING && (
+          <span className="font-mono text-xs font-bold text-emerald-300">
+            {answeredCount}/{nonMasters.length}
+          </span>
+        )}
+      </div>
+
+      <PlayerQueueList
+        players={gameState.players}
+        phase={gameState.phase}
+        masterId={gameState.round.masterId}
+        highlightPlayerId={playerId}
+        compact
+      />
+    </div>
+  );
 
   if (checkingSession) {
     return (
@@ -292,6 +542,23 @@ export function PlayerView() {
     return (
       <div className="flex min-h-svh flex-col bg-slate-950 text-slate-100">
         {renderConnectionBanner()}
+
+        {isHostAuthorized && (
+          <header className="relative z-30 flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-3 backdrop-blur-md">
+            <div className="flex items-center gap-2.5">
+              {renderHostBurgerMenu()}
+              <span className="text-xs font-semibold text-indigo-300">Host autenticado</span>
+            </div>
+            <button
+              type="button"
+              onClick={onSwitchToHost}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+            >
+              <Monitor className="h-3.5 w-3.5 text-emerald-400" />
+              Tela de Host
+            </button>
+          </header>
+        )}
 
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center p-6">
           <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
@@ -348,6 +615,8 @@ export function PlayerView() {
             </form>
           </div>
         </main>
+
+        {renderHostModals()}
       </div>
     );
   }
@@ -363,8 +632,9 @@ export function PlayerView() {
     <div className="flex min-h-svh flex-col bg-slate-950 text-slate-100">
       {renderConnectionBanner()}
 
-      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-3 backdrop-blur-md">
+      <header className="relative z-30 flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-4 py-3 backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-2.5">
+          {renderHostBurgerMenu()}
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-800 font-mono text-xs font-bold text-indigo-300">
             #{me ? me.orderIndex + 1 : '-'}
           </span>
@@ -378,20 +648,29 @@ export function PlayerView() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {isMaster && (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-300">
               <Crown className="h-3.5 w-3.5" />
-              Mestre
+              <span className="hidden sm:inline">Mestre</span>
             </span>
           )}
           <span className="rounded-full bg-slate-800 px-3 py-1 font-mono text-sm font-bold text-white">
             {me?.score ?? 0} pts
           </span>
+          <button
+            type="button"
+            onClick={() => setScoreboardOpen(true)}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-amber-300 transition hover:border-amber-400/60 hover:bg-slate-700"
+            aria-label="Abrir placar e status"
+            title="Placar e status"
+          >
+            <Trophy className="h-4 w-4" />
+          </button>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-5 p-5">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-5 p-5">
         {errorMsg && (
           <div className="rounded-2xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
             {errorMsg}
@@ -518,41 +797,39 @@ export function PlayerView() {
         )}
 
         {gameState.phase === GamePhase.MASTER_CHOOSING && !isMaster && (
-          <section className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-slate-800 bg-slate-900/80 p-8 text-center">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-500/15 text-amber-300">
-              <Crown className="h-9 w-9 animate-pulse" />
+          <section className="flex flex-1 flex-col justify-center gap-5">
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 text-center">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-300">
+                <Crown className="h-8 w-8 animate-pulse" />
+              </div>
+              <p className="text-xs font-bold uppercase tracking-widest text-amber-300">
+                Aguarde
+              </p>
+              <h1 className="mt-1.5 text-2xl font-extrabold text-white">
+                {currentMaster?.name ?? 'O Mestre'} está escolhendo a resposta
+              </h1>
+              <p className="mt-1.5 text-sm text-slate-400">
+                Preste atenção na pergunta! As opções aparecerão assim que o Mestre confirmar.
+              </p>
             </div>
-            <p className="text-xs font-bold uppercase tracking-widest text-amber-300">
-              Aguarde
-            </p>
-            <h1 className="mt-2 text-2xl font-extrabold text-white">
-              {currentMaster?.name ?? 'O Mestre'} está escolhendo a resposta
-            </h1>
-            <p className="mt-2 text-sm text-slate-400">
-              Preste atenção na pergunta! As opções aparecerão assim que o Mestre confirmar.
-            </p>
+
+            {renderWaitingStatusList()}
           </section>
         )}
 
         {gameState.phase === GamePhase.PLAYERS_ANSWERING && isMaster && (
-          <section className="flex flex-1 flex-col justify-center gap-5">
-            <div className="rounded-3xl border border-emerald-500/40 bg-emerald-950/25 p-6 text-center">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-800 text-emerald-300">
-                <EyeOff className="h-8 w-8" />
+          <section className="flex flex-1 flex-col justify-center gap-4">
+            <div className="rounded-3xl border border-emerald-500/40 bg-emerald-950/25 p-5 text-center">
+              <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-800 text-emerald-300">
+                <EyeOff className="h-6 w-6" />
               </div>
-              <h1 className="text-2xl font-extrabold text-white">Resposta confirmada e oculta</h1>
-              <p className="mt-1.5 text-sm text-slate-300">
-                Aguardando os jogadores responderem...
-              </p>
-
-              <div className="mt-5 rounded-2xl bg-slate-950/70 p-4">
-                <p className="font-mono text-3xl font-black text-emerald-300">
+              <h1 className="text-xl font-extrabold text-white">Resposta confirmada e oculta</h1>
+              <p className="mt-1 text-sm text-slate-300">
+                <span className="font-mono font-bold text-emerald-300">
                   {answeredCount} / {nonMasters.length}
-                </p>
-                <p className="mt-0.5 text-xs uppercase tracking-wider text-slate-400">
-                  já responderam
-                </p>
-              </div>
+                </span>{' '}
+                já responderam
+              </p>
             </div>
 
             {gameState.round.earlyEndAvailable ? (
@@ -569,26 +846,31 @@ export function PlayerView() {
               <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
                 <Clock className="h-4 w-4" />
                 <span>
-                  Botão de encerramento antecipado disponível após{' '}
-                  {gameState.config.earlyEndDelaySec}s
+                  Encerramento antecipado disponível após {gameState.config.earlyEndDelaySec}s
                 </span>
               </div>
             )}
+
+            {renderWaitingStatusList()}
           </section>
         )}
 
         {gameState.phase === GamePhase.PLAYERS_ANSWERING && !isMaster && (
           <section className="flex flex-1 flex-col justify-center gap-5">
             {me?.hasSubmitted ? (
-              <div className="rounded-3xl border border-emerald-500/50 bg-emerald-950/30 p-8 text-center">
-                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-emerald-500/20 text-emerald-400">
-                  <CheckCircle2 className="h-10 w-10" />
+              <>
+                <div className="rounded-3xl border border-emerald-500/50 bg-emerald-950/30 p-6 text-center">
+                  <div className="mx-auto mb-2.5 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400">
+                    <CheckCircle2 className="h-8 w-8" />
+                  </div>
+                  <h1 className="text-2xl font-extrabold text-white">Resposta enviada!</h1>
+                  <p className="mt-1.5 text-sm text-emerald-100/80">
+                    Aguardando os demais jogadores ({answeredCount} / {nonMasters.length})...
+                  </p>
                 </div>
-                <h1 className="text-2xl font-extrabold text-white">Resposta enviada!</h1>
-                <p className="mt-2 text-sm text-emerald-100/80">
-                  Aguardando os demais jogadores ({answeredCount} / {nonMasters.length})...
-                </p>
-              </div>
+
+                {renderWaitingStatusList()}
+              </>
             ) : (
               <div className="flex flex-col gap-5 rounded-3xl border border-slate-800 bg-slate-900/90 p-5">
                 <div className="text-center">
@@ -743,6 +1025,15 @@ export function PlayerView() {
           </section>
         )}
       </main>
+
+      <ScoreboardModal
+        open={scoreboardOpen}
+        gameState={gameState}
+        highlightPlayerId={playerId}
+        onClose={() => setScoreboardOpen(false)}
+      />
+
+      {renderHostModals()}
     </div>
   );
 }

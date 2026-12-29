@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  Gamepad2,
   Home,
   Medal,
   Menu,
@@ -24,27 +25,16 @@ import {
   type NetworkInfo,
   type PlayerPublicState,
 } from '@local-games/shared';
-import { HOST_PIN_STORAGE_KEY, HostPinGate } from '../components/HostPinGate.tsx';
+import { HostPinGate } from '../components/HostPinGate.tsx';
 import { KickDialog } from '../components/KickDialog.tsx';
+import { NumberSetting } from '../components/NumberSetting.tsx';
 import { PlayerQueueList } from '../components/PlayerQueueList.tsx';
 import { QrModal } from '../components/QrModal.tsx';
+import { clearStoredHostPin, readStoredHostPin } from '../lib/hostAuth.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
 
-function readStoredPin(): string | null {
-  try {
-    const value = window.sessionStorage.getItem(HOST_PIN_STORAGE_KEY);
-    return value && value.trim().length > 0 ? value.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-function clearStoredPin(): void {
-  try {
-    window.sessionStorage.removeItem(HOST_PIN_STORAGE_KEY);
-  } catch {
-    // Ignore sessionStorage restrictions
-  }
+interface HostViewProps {
+  onSwitchToPlayer: () => void;
 }
 
 function useCountdown(phaseEndsAt: number | null, totalDurationSec: number) {
@@ -69,59 +59,6 @@ function useCountdown(phaseEndsAt: number | null, totalDurationSec: number) {
   return { secondsLeft, progressPct };
 }
 
-interface NumberSettingProps {
-  id: string;
-  label: string;
-  suffix?: string;
-  value: number;
-  min: number;
-  max: number;
-  onChange: (next: number) => void;
-}
-
-function NumberSetting({ id, label, suffix, value, min, max, onChange }: NumberSettingProps) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-700/80 bg-slate-950/60 px-3.5 py-2.5">
-      <label htmlFor={id} className="text-sm font-medium text-slate-200">
-        {label}
-      </label>
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onChange(Math.max(min, value - 1))}
-          disabled={value <= min}
-          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-base font-bold text-slate-100 transition hover:bg-slate-700 disabled:opacity-40"
-        >
-          -
-        </button>
-        <input
-          id={id}
-          type="number"
-          min={min}
-          max={max}
-          value={value}
-          onChange={(e) => {
-            const parsed = Number(e.target.value);
-            if (Number.isInteger(parsed) && parsed >= min && parsed <= max) {
-              onChange(parsed);
-            }
-          }}
-          className="h-8 w-12 rounded-lg border border-slate-700 bg-slate-900 text-center font-mono text-sm font-bold text-white outline-none focus:border-indigo-400"
-        />
-        <button
-          type="button"
-          onClick={() => onChange(Math.min(max, value + 1))}
-          disabled={value >= max}
-          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-base font-bold text-slate-100 transition hover:bg-slate-700 disabled:opacity-40"
-        >
-          +
-        </button>
-        {suffix && <span className="w-4 text-xs text-slate-400">{suffix}</span>}
-      </div>
-    </div>
-  );
-}
-
 const INITIAL_GAME_STATE: GameState = {
   phase: GamePhase.LOBBY,
   config: DEFAULT_MASTER_CONFIG,
@@ -140,10 +77,10 @@ const INITIAL_GAME_STATE: GameState = {
 
 type AuthStatus = 'checking' | 'locked' | 'authenticated';
 
-export function HostView() {
-  const [hostPin, setHostPin] = useState<string | null>(() => readStoredPin());
+export function HostView({ onSwitchToPlayer }: HostViewProps) {
+  const [hostPin, setHostPin] = useState<string | null>(() => readStoredHostPin());
   const [authStatus, setAuthStatus] = useState<AuthStatus>(() =>
-    readStoredPin() ? 'checking' : 'locked',
+    readStoredHostPin() ? 'checking' : 'locked',
   );
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -156,7 +93,6 @@ export function HostView() {
   const [selectedPlayer, setSelectedPlayer] = useState<PlayerPublicState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Re-validate a PIN restored from sessionStorage before opening the host socket
   useEffect(() => {
     if (authStatus !== 'checking' || !hostPin) {
       return;
@@ -177,7 +113,7 @@ export function HostView() {
         if (res.ok && data?.ok) {
           setAuthStatus('authenticated');
         } else {
-          clearStoredPin();
+          clearStoredHostPin();
           setHostPin(null);
           setAuthError('Sessão expirada. Digite o PIN novamente.');
           setAuthStatus('locked');
@@ -223,7 +159,7 @@ export function HostView() {
       socket.emit('host:join', { pin: hostPin }, (res) => {
         if (!active) return;
         if (!res.ok) {
-          clearStoredPin();
+          clearStoredHostPin();
           setHostPin(null);
           setAuthError(res.error ?? 'PIN incorreto.');
           setAuthStatus('locked');
@@ -343,7 +279,7 @@ export function HostView() {
 
   const renderLobby = () => (
     <div className="flex min-h-svh flex-col bg-slate-950 text-slate-100">
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-5 pb-28 lg:grid lg:grid-cols-12 lg:items-start lg:p-8 lg:pb-28">
+      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-5 pb-36 lg:grid lg:grid-cols-12 lg:items-start lg:p-8 lg:pb-28">
         <section className="flex flex-col items-center justify-center rounded-3xl border border-slate-800 bg-slate-900/90 p-6 text-center shadow-2xl lg:col-span-5">
           <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-indigo-300">
             {connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
@@ -447,21 +383,31 @@ export function HostView() {
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-800 bg-slate-950/90 p-4 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
-          <div className="hidden text-sm text-slate-400 sm:block">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <div className="hidden text-sm text-slate-400 md:block">
             {gameState.players.length < 2
               ? 'Aguardando pelo menos 2 jogadores para iniciar.'
               : `${gameState.players.length} jogadores prontos · Meta: ${gameState.config.targetScore} pts`}
           </div>
-          <button
-            type="button"
-            onClick={handleStartGame}
-            disabled={gameState.players.length < 2 || !connected}
-            className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-indigo-500 px-8 py-4 text-lg font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none sm:w-auto sm:min-w-60"
-          >
-            <Play className="h-5 w-5 fill-current" />
-            Iniciar
-          </button>
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <button
+              type="button"
+              onClick={onSwitchToPlayer}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-800 px-5 py-3.5 text-sm font-bold text-slate-100 transition hover:bg-slate-700 sm:w-auto sm:py-4 sm:text-base"
+            >
+              <Gamepad2 className="h-5 w-5 text-emerald-400" />
+              Entrar como Jogador
+            </button>
+            <button
+              type="button"
+              onClick={handleStartGame}
+              disabled={gameState.players.length < 2 || !connected}
+              className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-indigo-500 px-8 py-4 text-lg font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none sm:w-auto sm:min-w-52"
+            >
+              <Play className="h-5 w-5 fill-current" />
+              Iniciar
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -489,7 +435,7 @@ export function HostView() {
           </button>
 
           {menuOpen && (
-            <div className="absolute top-12 left-0 w-56 rounded-2xl border border-slate-700 bg-slate-900 p-2 shadow-2xl">
+            <div className="absolute top-12 left-0 w-60 rounded-2xl border border-slate-700 bg-slate-900 p-2 shadow-2xl">
               <button
                 type="button"
                 onClick={() => {
@@ -500,6 +446,17 @@ export function HostView() {
               >
                 <QrCode className="h-4 w-4 text-amber-400" />
                 QRCode
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onSwitchToPlayer();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-emerald-300 transition hover:bg-slate-800"
+              >
+                <Gamepad2 className="h-4 w-4 text-emerald-400" />
+                Entrar como Jogador
               </button>
               <button
                 type="button"
@@ -518,7 +475,9 @@ export function HostView() {
               <span className="font-mono">
                 {answeredCount}/{nonMasters.length}
               </span>
-              {modeLabel && <span className="hidden text-emerald-200/80 sm:inline">· {modeLabel}</span>}
+              {modeLabel && (
+                <span className="hidden text-emerald-200/80 sm:inline">· {modeLabel}</span>
+              )}
             </div>
           )}
         </div>

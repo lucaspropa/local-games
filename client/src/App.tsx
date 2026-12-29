@@ -1,12 +1,28 @@
+import { useCallback, useEffect, useState } from 'react';
 import { HostView } from './pages/HostView.tsx';
 import { PlayerView } from './pages/PlayerView.tsx';
 
 export default function App() {
-  const isHost = window.location.pathname.startsWith('/host');
+  const [pathname, setPathname] = useState(() => window.location.pathname);
 
-  if (isHost) {
-    return <HostView />;
+  useEffect(() => {
+    const handlePopState = () => {
+      setPathname(window.location.pathname);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = useCallback((nextPath: string) => {
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+  }, []);
+
+  if (pathname.startsWith('/host')) {
+    return <HostView onSwitchToPlayer={() => navigate('/')} />;
   }
 
-  return <PlayerView />;
+  return <PlayerView onSwitchToHost={() => navigate('/host')} />;
 }
