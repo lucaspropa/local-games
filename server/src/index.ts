@@ -10,6 +10,7 @@ import type {
 } from '@local-games/shared';
 import { MasterModeEngine } from './modes/master.js';
 import { StopModeEngine } from './modes/stop.js';
+import { WhoAmIModeEngine } from './modes/whoAmI.js';
 import type { ModeRuntimeDeps } from './modes/types.js';
 import { detectLocalNetwork } from './network.js';
 import { RoomManager } from './roomManager.js';
@@ -116,7 +117,11 @@ function emitRoomStateToSocket(socketId: string): void {
 }
 
 const roomManager = new RoomManager({
-  engines: [new MasterModeEngine(runtimeDeps), new StopModeEngine(runtimeDeps)],
+  engines: [
+    new MasterModeEngine(runtimeDeps),
+    new StopModeEngine(runtimeDeps),
+    new WhoAmIModeEngine(runtimeDeps),
+  ],
   onStateChange: () => {
     for (const socketId of io.sockets.sockets.keys()) {
       emitRoomStateToSocket(socketId);

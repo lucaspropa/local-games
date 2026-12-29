@@ -37,6 +37,7 @@ import { clearStoredHostPin, readStoredHostPin } from '../lib/hostAuth.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
 import { MasterHostView } from '../modes/master/MasterHostView.tsx';
 import { StopHostView } from '../modes/stop/StopHostView.tsx';
+import { WhoAmIHostView } from '../modes/whoAmI/WhoAmIHostView.tsx';
 
 interface HostViewProps {
   onSwitchToPlayer: () => void;
@@ -564,6 +565,15 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
             <StopHostView
               players={roomState.players}
               config={roomState.modeConfig as StopConfig}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+              onHostAction={handleHostModeAction}
+            />
+          )}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.WHO_AM_I && (
+            <WhoAmIHostView
+              players={roomState.players}
               modeState={modeState}
               onSelectPlayer={setSelectedPlayer}
               onHostAction={handleHostModeAction}

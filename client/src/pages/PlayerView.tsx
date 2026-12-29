@@ -38,6 +38,7 @@ import {
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
 import { MasterPlayerView } from '../modes/master/MasterPlayerView.tsx';
 import { StopPlayerView } from '../modes/stop/StopPlayerView.tsx';
+import { WhoAmIPlayerView } from '../modes/whoAmI/WhoAmIPlayerView.tsx';
 
 interface PlayerViewProps {
   onSwitchToHost: () => void;
@@ -638,6 +639,16 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
             playerId={playerId}
             players={roomState.players}
             config={roomState.modeConfig as StopConfig}
+            modeState={modeState}
+            connected={connected}
+            onAction={sendModeAction}
+          />
+        )}
+
+        {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.WHO_AM_I && (
+          <WhoAmIPlayerView
+            playerId={playerId}
+            players={roomState.players}
             modeState={modeState}
             connected={connected}
             onAction={sendModeAction}

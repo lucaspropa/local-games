@@ -220,11 +220,66 @@ export interface StopModeState {
   roundSummary: StopRoundSummaryEntry[];
 }
 
+// ---------- WHO_AM_I ----------
+
+export const WhoAmIPhase = {
+  ASSIGNING: 'ASSIGNING',
+  APPROVING: 'APPROVING',
+  PLAYING: 'PLAYING',
+} as const;
+
+export type WhoAmIPhase = (typeof WhoAmIPhase)[keyof typeof WhoAmIPhase];
+
+export interface WhoAmIConfig {
+  allowSelfDiscoveryPoints: boolean;
+}
+
+export const DEFAULT_WHO_AM_I_CONFIG: WhoAmIConfig = {
+  allowSelfDiscoveryPoints: true,
+};
+
+export type WhoAmIProposalStatus = 'PENDING' | 'APPROVED' | 'NEEDS_REVISION';
+
+export interface WhoAmIProposalView {
+  targetId: string;
+  targetName: string;
+  identity: string;
+  status: WhoAmIProposalStatus;
+  approveCount: number;
+  rejectCount: number;
+  validatorCount: number;
+  myVote: 'approve' | 'reject' | null;
+}
+
+export interface WhoAmIIdentityCard {
+  playerId: string;
+  playerName: string;
+  identity: string | null;
+  discoveredOrder: number | null;
+  isSelf: boolean;
+}
+
+export interface WhoAmIModeState {
+  mode: typeof GameModeId.WHO_AM_I;
+  phase: WhoAmIPhase;
+  myTargetId: string | null;
+  myTargetName: string | null;
+  mySubmittedIdentity: boolean;
+  needsMyRevision: boolean;
+  proposalsToVote: WhoAmIProposalView[];
+  cards: WhoAmIIdentityCard[];
+  assignedCount: number;
+  approvedCount: number;
+  revisionCount: number;
+  discoveredCount: number;
+  totalCount: number;
+}
+
 // ---------- UNIONS ----------
 
-export type AnyModeConfig = MasterConfig | StopConfig;
+export type AnyModeConfig = MasterConfig | StopConfig | WhoAmIConfig;
 
-export type AnyModeState = MasterModeState | StopModeState;
+export type AnyModeState = MasterModeState | StopModeState | WhoAmIModeState;
 
 export interface RoomState {
   selectedMode: GameModeId;
