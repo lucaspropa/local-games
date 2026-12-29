@@ -38,7 +38,7 @@ jobs:
 
       - name: Audit 100% offline rule (zero external URLs)
         run: |
-          if grep -rnE 'https?://' client/index.html client/src; then
+          if grep -rnE 'https?://' client/index.html client/src | grep -vE 'http://www\.w3\.org/(2000/svg|1999/xlink)'; then
             echo "Erro: URL externa detectada em client/index.html ou client/src!"
             exit 1
           fi
