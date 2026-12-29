@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, FastForward, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, FastForward, Users } from 'lucide-react';
 import {
   StopPhase,
   type RoomPlayer,
@@ -24,7 +24,11 @@ export function StopHostView({
   onHostAction,
 }: StopHostViewProps) {
   const durationSec =
-    modeState.phase === StopPhase.WRITING ? config.roundDurationSec : 8;
+    modeState.phase === StopPhase.WRITING
+      ? config.roundDurationSec
+      : modeState.phase === StopPhase.AUDITING
+        ? config.auditCategoryDurationSec
+        : 8;
   const countdown = useCountdown(modeState.phaseEndsAt, durationSec);
   const currentCategory = modeState.categories[modeState.auditCategoryIndex] ?? '';
 
@@ -76,61 +80,83 @@ export function StopHostView({
 
       {modeState.phase === StopPhase.AUDITING && (
         <section className="rounded-3xl border-2 border-amber-400/50 bg-slate-900/90 p-6 shadow-2xl">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-widest text-amber-300">
-                Auditoria {modeState.auditCategoryIndex + 1}/{modeState.categories.length} · Letra{' '}
-                {modeState.letter}
+                Auditoria anônima {modeState.auditCategoryIndex + 1}/{modeState.categories.length} ·
+                Letra {modeState.letter}
               </p>
               <h2 className="text-3xl font-black text-white">{currentCategory}</h2>
             </div>
-            <button
-              type="button"
-              onClick={() => onHostAction('HOST_ADVANCE_AUDIT')}
-              className="inline-flex items-center gap-2 rounded-2xl bg-indigo-500 px-5 py-3 text-sm font-bold text-white transition hover:bg-indigo-400"
-            >
-              <FastForward className="h-4 w-4" />
-              Avançar categoria
-            </button>
+
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-950 px-3.5 py-2 font-mono text-lg font-black text-white">
+                <Clock className="h-4 w-4 text-amber-300" />
+                {countdown.secondsLeft}s
+              </span>
+              <button
+                type="button"
+                onClick={() => onHostAction('HOST_ADVANCE_AUDIT')}
+                className="inline-flex items-center gap-2 rounded-2xl bg-indigo-500 px-5 py-3 text-sm font-bold text-white transition hover:bg-indigo-400"
+              >
+                <FastForward className="h-4 w-4" />
+                Avançar categoria
+              </button>
+            </div>
           </div>
 
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {modeState.auditEntries.map((entry) => (
-              <li
-                key={entry.playerId}
-                className={`rounded-2xl border-2 p-4 ${
-                  !entry.answer
-                    ? 'border-slate-800 bg-slate-950/60 opacity-60'
-                    : entry.invalidated
+          <div className="mb-4 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full rounded-full bg-amber-400 transition-all duration-100"
+              style={{ width: `${countdown.progressPct}%` }}
+            />
+          </div>
+
+          {modeState.auditEntries.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-950/60 p-6 text-center text-sm text-slate-400">
+              Nenhuma resposta enviada nesta categoria.
+            </div>
+          ) : (
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {modeState.auditEntries.map((entry) => (
+                <li
+                  key={entry.answerKey}
+                  className={`rounded-2xl border-2 p-4 ${
+                    entry.invalidated
                       ? 'border-rose-500/70 bg-rose-950/40'
                       : 'border-slate-700 bg-slate-950/80'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-semibold text-slate-400">
-                    {entry.playerName}
-                  </span>
-                  {entry.invalidated ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-xs font-bold text-rose-300">
-                      <AlertTriangle className="h-3 w-3" />
-                      Inválida
-                    </span>
-                  ) : entry.contestedBy.length > 0 ? (
-                    <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-300">
-                      {entry.contestedBy.length}/{entry.contestThreshold}
-                    </span>
-                  ) : null}
-                </div>
-                <p
-                  className={`mt-1 text-2xl font-extrabold ${
-                    entry.invalidated ? 'text-rose-300 line-through' : 'text-white'
                   }`}
                 >
-                  {entry.answer || '—'}
-                </p>
-              </li>
-            ))}
-          </ul>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {entry.count > 1 && (
+                        <span className="rounded-full bg-slate-800 px-2.5 py-0.5 font-mono text-xs font-bold text-slate-300">
+                          x{entry.count}
+                        </span>
+                      )}
+                    </div>
+                    {entry.invalidated ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-xs font-bold text-rose-300">
+                        <AlertTriangle className="h-3 w-3" />
+                        Inválida
+                      </span>
+                    ) : entry.contestCount > 0 ? (
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-300">
+                        {entry.contestCount}/{entry.contestThreshold}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p
+                    className={`mt-1 text-2xl font-extrabold ${
+                      entry.invalidated ? 'text-rose-300 line-through' : 'text-white'
+                    }`}
+                  >
+                    {entry.answer}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 

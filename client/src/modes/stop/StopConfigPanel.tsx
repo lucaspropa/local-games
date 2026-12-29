@@ -47,6 +47,17 @@ export function StopConfigPanel({ config, onUpdateConfig }: StopConfigPanelProps
           onChange={(roundDurationSec) => onUpdateConfig({ roundDurationSec })}
         />
         <NumberSetting
+          id="stop-audit-duration"
+          label="Tempo de auditoria"
+          suffix="s"
+          value={config.auditCategoryDurationSec}
+          min={5}
+          max={120}
+          onChange={(auditCategoryDurationSec) =>
+            onUpdateConfig({ auditCategoryDurationSec })
+          }
+        />
+        <NumberSetting
           id="stop-rounds"
           label="Número de rodadas"
           value={config.totalRounds}

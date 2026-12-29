@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Hand, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Hand, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   StopPhase,
@@ -38,7 +38,11 @@ export function StopPlayerView({
   const syncTimerRef = useRef<number | null>(null);
 
   const durationSec =
-    modeState.phase === StopPhase.WRITING ? config.roundDurationSec : 8;
+    modeState.phase === StopPhase.WRITING
+      ? config.roundDurationSec
+      : modeState.phase === StopPhase.AUDITING
+        ? config.auditCategoryDurationSec
+        : 8;
   const countdown = useCountdown(modeState.phaseEndsAt, durationSec);
 
   useEffect(() => {
@@ -61,7 +65,17 @@ export function StopPlayerView({
   const currentCategory = modeState.categories[modeState.auditCategoryIndex] ?? '';
   const allFilled = modeState.categories.every((cat) => (draft[cat] ?? '').trim().length > 0);
   const canCallStop =
-    allFilled || (modeState.stopAvailableAt !== null && countdown.remainingMs <= (config.roundDurationSec - config.minStopDelaySec) * 1000);
+    allFilled ||
+    (modeState.stopAvailableAt !== null &&
+      countdown.remainingMs <= (config.roundDurationSec - config.minStopDelaySec) * 1000);
+
+  const flushDraft = (latestDraft: Record<string, string>) => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    onAction('SYNC_DRAFT', { answers: latestDraft });
+  };
 
   const handleDraftChange = (category: string, value: string) => {
     const next = { ...draft, [category]: value };
@@ -71,6 +85,7 @@ export function StopPlayerView({
       window.clearTimeout(syncTimerRef.current);
     }
     syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
       onAction('SYNC_DRAFT', { answers: next });
     }, 200);
   };
@@ -88,9 +103,9 @@ export function StopPlayerView({
     });
   };
 
-  const handleToggleContest = (targetPlayerId: string) => {
+  const handleToggleContest = (answerKey: string) => {
     setErrorMsg(null);
-    onAction('TOGGLE_CONTEST', { targetPlayerId }, (res) => {
+    onAction('TOGGLE_CONTEST', { answerKey }, (res) => {
       if (!res.ok && res.error) setErrorMsg(res.error);
     });
   };
@@ -149,6 +164,7 @@ export function StopPlayerView({
                   placeholder={`Com a letra ${modeState.letter}...`}
                   value={draft[category] ?? ''}
                   onChange={(e) => handleDraftChange(category, e.target.value)}
+                  onBlur={() => flushDraft(draft)}
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-medium text-white placeholder-slate-600 outline-none focus:border-amber-400"
                 />
               </div>
@@ -170,65 +186,79 @@ export function StopPlayerView({
       {modeState.phase === StopPhase.AUDITING && (
         <section className="flex flex-1 flex-col gap-4">
           <div className="rounded-3xl border border-amber-400/50 bg-amber-500/10 p-4 text-center">
-            <p className="text-xs font-bold uppercase tracking-widest text-amber-300">
-              Auditoria {modeState.auditCategoryIndex + 1}/{modeState.categories.length} · Letra{' '}
-              {modeState.letter}
-            </p>
+            <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-widest text-amber-300">
+              <span>
+                Auditoria {modeState.auditCategoryIndex + 1}/{modeState.categories.length} · Letra{' '}
+                {modeState.letter}
+              </span>
+              <span className="inline-flex items-center gap-1 font-mono text-white">
+                <Clock className="h-3.5 w-3.5 text-amber-300" />
+                {countdown.secondsLeft}s
+              </span>
+            </div>
             <h1 className="mt-1 text-2xl font-black text-white">{currentCategory}</h1>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-amber-400 transition-all duration-100"
+                style={{ width: `${countdown.progressPct}%` }}
+              />
+            </div>
           </div>
 
-          <ul className="flex flex-col gap-2.5">
-            {modeState.auditEntries.map((entry) => {
-              const isSelf = entry.playerId === playerId;
-              const iContested = entry.contestedBy.includes(playerId);
-
-              return (
+          {modeState.auditEntries.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/60 p-6 text-center text-sm text-slate-400">
+              Nenhuma resposta enviada nesta categoria.
+            </div>
+          ) : (
+            <ul className="flex flex-col gap-2.5">
+              {modeState.auditEntries.map((entry) => (
                 <li
-                  key={entry.playerId}
+                  key={entry.answerKey}
                   className={`flex items-center justify-between gap-3 rounded-2xl border-2 p-3.5 ${
-                    !entry.answer
-                      ? 'border-slate-800 bg-slate-950/60 opacity-60'
-                      : entry.invalidated
-                        ? 'border-rose-500/70 bg-rose-950/35'
-                        : 'border-slate-700 bg-slate-900'
+                    entry.invalidated
+                      ? 'border-rose-500/70 bg-rose-950/35'
+                      : 'border-slate-700 bg-slate-900'
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-400">
-                      {entry.playerName} {isSelf ? '(Você)' : ''}
-                    </p>
-                    <p
-                      className={`truncate text-lg font-extrabold ${
-                        entry.invalidated ? 'text-rose-300 line-through' : 'text-white'
-                      }`}
-                    >
-                      {entry.answer || '—'}
-                    </p>
-                    {entry.contestedBy.length > 0 && (
-                      <p className="text-[11px] font-medium text-amber-300">
-                        Contestações: {entry.contestedBy.length}/{entry.contestThreshold}
+                    <div className="flex items-center gap-2">
+                      <p
+                        className={`truncate text-lg font-extrabold ${
+                          entry.invalidated ? 'text-rose-300 line-through' : 'text-white'
+                        }`}
+                      >
+                        {entry.answer}
+                      </p>
+                      {entry.count > 1 && (
+                        <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 font-mono text-xs font-bold text-slate-300">
+                          x{entry.count}
+                        </span>
+                      )}
+                    </div>
+                    {entry.contestCount > 0 && (
+                      <p className="mt-0.5 text-[11px] font-medium text-amber-300">
+                        Contestações: {entry.contestCount}/{entry.contestThreshold}
+                        {entry.invalidated ? ' · Inválida' : ''}
                       </p>
                     )}
                   </div>
 
-                  {!isSelf && entry.answer && (
-                    <button
-                      type="button"
-                      onClick={() => handleToggleContest(entry.playerId)}
-                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                        iContested
-                          ? 'border-rose-400 bg-rose-500 text-white'
-                          : 'border-slate-600 bg-slate-800 text-slate-200 hover:border-rose-400 hover:text-rose-200'
-                      }`}
-                    >
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                      {iContested ? 'Contestado' : 'Contestar'}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleContest(entry.answerKey)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      entry.contestedByMe
+                        ? 'border-rose-400 bg-rose-500 text-white'
+                        : 'border-slate-600 bg-slate-800 text-slate-200 hover:border-rose-400 hover:text-rose-200'
+                    }`}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    {entry.contestedByMe ? 'Contestado' : 'Contestar'}
+                  </button>
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+          )}
 
           {auditConfirmed ? (
             <div className="flex flex-col gap-3">

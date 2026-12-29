@@ -12,7 +12,7 @@ export function MasterConfigPanel({ config, onUpdateConfig }: MasterConfigPanelP
     <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
       <div className="mb-4 flex items-center gap-2">
         <Settings2 className="h-5 w-5 text-indigo-400" />
-        <h2 className="text-lg font-bold text-white">Configurações — Mestre</h2>
+        <h2 className="text-lg font-bold text-white">Configurações — Master</h2>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">

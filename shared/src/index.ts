@@ -20,21 +20,21 @@ export interface GameModeInfo {
 export const GAME_MODES: readonly GameModeInfo[] = [
   {
     id: GameModeId.MASTER,
-    name: 'Mestre',
-    shortDescription: 'Perguntas orais com resposta secreta em A/B/C/D ou texto livre.',
+    name: 'Master',
+    shortDescription: 'Perguntas e Respostas (Modo recomendado para cartas Master)',
     minPlayers: 2,
   },
   {
     id: GameModeId.STOP,
     name: 'STOP',
-    shortDescription: 'Categorias com letra sorteada e auditoria por votação.',
+    shortDescription: 'Stop normal com auditoria nas respostas',
     minPlayers: 2,
   },
   {
     id: GameModeId.WHO_AM_I,
     name: 'Quem Sou Eu?',
-    shortDescription: 'Identidades secretas com aprovação por pares e olho toggle.',
-    minPlayers: 3,
+    shortDescription: 'identidades secretas',
+    minPlayers: 2,
   },
   {
     id: GameModeId.MOST_LIKELY,
@@ -167,6 +167,7 @@ export type StopPhase = (typeof StopPhase)[keyof typeof StopPhase];
 export interface StopConfig {
   categories: string[];
   roundDurationSec: number;
+  auditCategoryDurationSec: number;
   totalRounds: number;
   excludeRareLetters: boolean;
   minStopDelaySec: number;
@@ -175,18 +176,20 @@ export interface StopConfig {
 export const DEFAULT_STOP_CONFIG: StopConfig = {
   categories: [...(STOP_PRESETS[0]?.categories ?? ['Nome', 'Animal', 'Objeto', 'Cor'])],
   roundDurationSec: 90,
+  auditCategoryDurationSec: 30,
   totalRounds: 5,
   excludeRareLetters: true,
   minStopDelaySec: 10,
 };
 
 export interface StopAuditEntry {
-  playerId: string;
-  playerName: string;
+  answerKey: string;
   answer: string;
-  contestedBy: string[];
-  invalidated: boolean;
+  count: number;
+  contestedByMe: boolean;
+  contestCount: number;
   contestThreshold: number;
+  invalidated: boolean;
 }
 
 export interface StopRoundSummaryItem {

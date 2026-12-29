@@ -142,7 +142,7 @@ export class MasterModeEngine implements GameModeEngine<MasterConfig, MasterMode
       case 'MASTER_END_ROUND_EARLY':
         return this.endRoundEarly(playerId);
       default:
-        return { ok: false, error: 'Ação inválida para o modo Mestre.' };
+        return { ok: false, error: 'Ação inválida para o modo Master.' };
     }
   }
 

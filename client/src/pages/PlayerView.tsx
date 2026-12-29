@@ -4,6 +4,7 @@ import {
   Medal,
   Menu,
   Monitor,
+  Play,
   QrCode,
   Settings2,
   Trophy,
@@ -206,6 +207,8 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
   }, [roomState.players, playerId]);
 
   const selectedModeInfo = GAME_MODES.find((m) => m.id === roomState.selectedMode);
+  const minPlayers = selectedModeInfo?.minPlayers ?? 2;
+  const isLobby = !roomState.isPlaying && !roomState.isGameOver;
 
   const handleJoin = (e: FormEvent) => {
     e.preventDefault();
@@ -317,6 +320,20 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
             <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
               Menu do Host
             </p>
+            {isLobby && (
+              <button
+                type="button"
+                disabled={roomState.players.length < minPlayers || !connected}
+                onClick={() => {
+                  setHostMenuOpen(false);
+                  handleHostStartGame();
+                }}
+                className="mb-1 flex w-full items-center gap-2.5 rounded-xl bg-indigo-500 px-3 py-2.5 text-left text-sm font-bold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Iniciar Partida
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -516,7 +533,6 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
   }
 
   const displayName = me?.name ?? playerName;
-  const isLobby = !roomState.isPlaying && !roomState.isGameOver;
   const modeState = roomState.modeState;
 
   return (
@@ -576,6 +592,30 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
               <p className="mt-1.5 text-sm text-slate-400">
                 Aguardando o Host iniciar <strong>{selectedModeInfo?.name ?? 'a partida'}</strong>.
               </p>
+
+              {isHostAuthorized && (
+                <div className="mt-5 flex flex-col gap-2">
+                  {hostErrorMsg && (
+                    <p className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+                      {hostErrorMsg}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={roomState.players.length < minPlayers || !connected}
+                    onClick={handleHostStartGame}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-6 py-4 text-lg font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none"
+                  >
+                    <Play className="h-5 w-5 fill-current" />
+                    Iniciar Partida
+                  </button>
+                  {roomState.players.length < minPlayers && (
+                    <p className="text-xs text-slate-400">
+                      Aguardando pelo menos {minPlayers} jogadores para iniciar.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-4">

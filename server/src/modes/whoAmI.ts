@@ -30,7 +30,7 @@ interface AssignmentRecord {
 
 export class WhoAmIModeEngine implements GameModeEngine<WhoAmIConfig, WhoAmIModeState> {
   public readonly id = GameModeId.WHO_AM_I;
-  public readonly minPlayers = 3;
+  public readonly minPlayers = 2;
 
   private readonly deps: ModeRuntimeDeps;
   private config: WhoAmIConfig = { ...DEFAULT_WHO_AM_I_CONFIG };
@@ -69,7 +69,7 @@ export class WhoAmIModeEngine implements GameModeEngine<WhoAmIConfig, WhoAmIMode
 
   public start(players: ModePlayerInfo[], callbacks: ModeCallbacks): ActionResult {
     if (players.length < this.minPlayers) {
-      return { ok: false, error: 'É necessário pelo menos 3 jogadores para iniciar.' };
+      return { ok: false, error: 'É necessário pelo menos 2 jogadores para iniciar.' };
     }
 
     this.cleanup();
@@ -161,23 +161,50 @@ export class WhoAmIModeEngine implements GameModeEngine<WhoAmIConfig, WhoAmIMode
       record.votes.delete(playerId);
     }
 
-    const minRequired = this.phase === WhoAmIPhase.PLAYING ? 2 : this.minPlayers;
-    if (this.players.length < minRequired) {
+    if (this.players.length < this.minPlayers) {
       const cb = this.callbacks;
       this.cleanup();
       cb?.returnToLobby();
       return;
     }
 
+    // Heal orphaned author->target link if a player was removed mid-assignment
+    const remainingIds = new Set(this.players.map((p) => p.id));
+    const orphanedAuthor = this.players.find(
+      (p) => !Array.from(this.assignments.values()).some((r) => r.authorId === p.id),
+    );
+    const orphanedTarget = this.players.find((p) => !this.assignments.has(p.id));
+    if (orphanedAuthor && orphanedTarget && remainingIds.has(orphanedTarget.id)) {
+      this.assignments.set(orphanedTarget.id, {
+        targetId: orphanedTarget.id,
+        authorId: orphanedAuthor.id,
+        identity: null,
+        status: 'PENDING',
+        votes: new Map<string, boolean>(),
+      });
+    }
+
     if (this.phase === WhoAmIPhase.ASSIGNING) {
       if (this.allAssignmentsSubmitted()) {
-        this.phase = WhoAmIPhase.APPROVING;
+        this.advanceAfterAssigning();
       }
       this.callbacks?.emitState();
       return;
     }
 
     if (this.phase === WhoAmIPhase.APPROVING) {
+      if (this.players.length <= 2) {
+        if (this.allAssignmentsSubmitted()) {
+          for (const record of this.assignments.values()) {
+            record.status = 'APPROVED';
+          }
+          this.phase = WhoAmIPhase.PLAYING;
+        } else {
+          this.phase = WhoAmIPhase.ASSIGNING;
+        }
+        this.callbacks?.emitState();
+        return;
+      }
       for (const record of this.assignments.values()) {
         this.evaluateProposal(record);
       }
@@ -361,7 +388,7 @@ export class WhoAmIModeEngine implements GameModeEngine<WhoAmIConfig, WhoAmIMode
       record.status = 'PENDING';
       record.votes.clear();
       if (this.allAssignmentsSubmitted()) {
-        this.phase = WhoAmIPhase.APPROVING;
+        this.advanceAfterAssigning();
       }
       this.callbacks?.emitState();
       return { ok: true };
@@ -468,6 +495,17 @@ export class WhoAmIModeEngine implements GameModeEngine<WhoAmIConfig, WhoAmIMode
       if (record.status !== 'APPROVED') return false;
     }
     return true;
+  }
+
+  private advanceAfterAssigning(): void {
+    if (this.players.length <= 2) {
+      for (const record of this.assignments.values()) {
+        record.status = 'APPROVED';
+      }
+      this.phase = WhoAmIPhase.PLAYING;
+      return;
+    }
+    this.phase = WhoAmIPhase.APPROVING;
   }
 
   private endGame(): void {

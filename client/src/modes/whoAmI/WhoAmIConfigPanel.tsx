@@ -24,7 +24,7 @@ export function WhoAmIConfigPanel({ config, onUpdateConfig }: WhoAmIConfigPanelP
         />
       </label>
       <p className="mt-2 text-xs text-slate-400">
-        Mínimo de 3 jogadores para aprovação por pares sem spoilers.
+        Mínimo de 2 jogadores (com 3+, ativa aprovação por pares).
       </p>
     </div>
   );

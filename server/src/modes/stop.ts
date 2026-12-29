@@ -52,6 +52,7 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
 
   private drafts = new Map<string, Record<string, string>>();
   private auditCategoryIndex = 0;
+  // category -> answerKey (trimmed exact string) -> set of contesting playerIds
   private contests = new Map<string, Map<string, Set<string>>>();
   private auditConfirmed = new Set<string>();
   private roundSummary: StopRoundSummaryEntry[] = [];
@@ -102,6 +103,13 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
         return { ok: false, error: 'Tempo por rodada deve estar entre 20 e 300s.' };
       }
       next.roundDurationSec = partial.roundDurationSec;
+    }
+
+    if (partial.auditCategoryDurationSec !== undefined) {
+      if (!isValidIntInRange(partial.auditCategoryDurationSec, 5, 120)) {
+        return { ok: false, error: 'Tempo de auditoria deve estar entre 5 e 120s.' };
+      }
+      next.auditCategoryDurationSec = partial.auditCategoryDurationSec;
     }
 
     if (partial.totalRounds !== undefined) {
@@ -159,9 +167,8 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
       case 'CALL_STOP':
         return this.callStop(playerId, payload.answers);
       case 'TOGGLE_CONTEST': {
-        const targetPlayerId =
-          typeof payload.targetPlayerId === 'string' ? payload.targetPlayerId : '';
-        return this.toggleContest(playerId, targetPlayerId);
+        const answerKey = typeof payload.answerKey === 'string' ? payload.answerKey : '';
+        return this.toggleContest(playerId, answerKey);
       }
       case 'CONFIRM_AUDIT':
         return this.confirmAudit(playerId);
@@ -215,7 +222,6 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     this.auditConfirmed.delete(playerId);
 
     for (const categoryMap of this.contests.values()) {
-      categoryMap.delete(playerId);
       for (const contesters of categoryMap.values()) {
         contesters.delete(playerId);
       }
@@ -301,7 +307,8 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
       stoppedByPlayerId: this.stoppedByPlayerId,
       myDraft,
       auditCategoryIndex: this.auditCategoryIndex,
-      auditEntries: this.phase === StopPhase.AUDITING ? this.buildCurrentAuditEntries() : [],
+      auditEntries:
+        this.phase === StopPhase.AUDITING ? this.buildCurrentAuditEntries(playerId) : [],
       roundSummary: this.phase === StopPhase.ROUND_SUMMARY ? this.roundSummary : [],
     };
   }
@@ -312,6 +319,7 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     const cleaned: Record<string, string> = {};
     for (const category of this.config.categories) {
       const value = record[category];
+      // Preserve exact casing and accents; only apply trim()
       cleaned[category] = typeof value === 'string' ? value.trim().slice(0, 60) : '';
     }
     return cleaned;
@@ -345,7 +353,8 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     const allFilled = this.config.categories.every(
       (cat) => (callerAnswers[cat] ?? '').trim().length > 0,
     );
-    const delayPassed = this.deps.now() >= (this.writingStartedAt + this.config.minStopDelaySec * 1000);
+    const delayPassed =
+      this.deps.now() >= this.writingStartedAt + this.config.minStopDelaySec * 1000;
 
     if (!allFilled && !delayPassed) {
       return {
@@ -359,20 +368,24 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     return { ok: true };
   }
 
-  private toggleContest(playerId: string, targetPlayerId: string): ActionResult {
+  private toggleContest(playerId: string, rawAnswerKey: string): ActionResult {
     if (this.phase !== StopPhase.AUDITING) {
       return { ok: false, error: 'Não está em fase de auditoria.' };
     }
-    if (playerId === targetPlayerId) {
-      return { ok: false, error: 'Você não pode contestar sua própria resposta.' };
+    const answerKey = rawAnswerKey.trim();
+    if (!answerKey) {
+      return { ok: false, error: 'Resposta inválida para contestação.' };
     }
     const category = this.config.categories[this.auditCategoryIndex];
     if (!category) {
       return { ok: false, error: 'Categoria inválida.' };
     }
-    const targetAnswer = (this.drafts.get(targetPlayerId)?.[category] ?? '').trim();
-    if (!targetAnswer) {
-      return { ok: false, error: 'Não há resposta para contestar.' };
+
+    const exists = this.players.some(
+      (p) => (this.drafts.get(p.id)?.[category] ?? '').trim() === answerKey,
+    );
+    if (!exists) {
+      return { ok: false, error: 'Resposta não encontrada nesta categoria.' };
     }
 
     let categoryMap = this.contests.get(category);
@@ -380,10 +393,10 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
       categoryMap = new Map<string, Set<string>>();
       this.contests.set(category, categoryMap);
     }
-    let contesters = categoryMap.get(targetPlayerId);
+    let contesters = categoryMap.get(answerKey);
     if (!contesters) {
       contesters = new Set<string>();
-      categoryMap.set(targetPlayerId, contesters);
+      categoryMap.set(answerKey, contesters);
     }
 
     if (contesters.has(playerId)) {
@@ -458,45 +471,73 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
   }
 
   private enterAuditingPhase(): void {
-    this.clearPhaseTimer();
     this.phase = StopPhase.AUDITING;
-    this.phaseEndsAt = null;
     this.stopAvailableAt = null;
     this.auditCategoryIndex = 0;
     this.auditConfirmed.clear();
+    this.startAuditCategoryTimer();
     this.callbacks?.emitState();
   }
 
-  private getContestThreshold(): number {
-    const othersCount = Math.max(1, this.players.length - 1);
-    return Math.floor(othersCount / 2) + 1;
+  private startAuditCategoryTimer(): void {
+    this.clearPhaseTimer();
+    const durationMs = this.config.auditCategoryDurationSec * 1000;
+    this.phaseEndsAt = this.deps.now() + durationMs;
+    this.phaseTimer = this.deps.setTimer(() => {
+      this.phaseTimer = null;
+      if (this.phase === StopPhase.AUDITING) {
+        this.advanceAuditCategory();
+      }
+    }, durationMs);
   }
 
-  private buildCurrentAuditEntries(): StopAuditEntry[] {
+  private getContestThreshold(): number {
+    return Math.floor(this.players.length / 2) + 1;
+  }
+
+  private isGroupInvalidated(contestCount: number): boolean {
+    return contestCount * 2 > this.players.length;
+  }
+
+  private buildCurrentAuditEntries(viewerPlayerId: string | null): StopAuditEntry[] {
     const category = this.config.categories[this.auditCategoryIndex];
     if (!category) return [];
     const categoryMap = this.contests.get(category);
     const threshold = this.getContestThreshold();
 
-    return this.players.map((p) => {
-      const answer = (this.drafts.get(p.id)?.[category] ?? '').trim();
-      const contestedBy = Array.from(categoryMap?.get(p.id) ?? []);
-      const invalidated = answer.length > 0 && contestedBy.length * 2 > Math.max(0, this.players.length - 1);
-      return {
-        playerId: p.id,
-        playerName: p.name,
-        answer,
-        contestedBy,
-        invalidated,
-        contestThreshold: threshold,
-      };
-    });
+    // Group non-empty answers strictly by exact .trim() string (no case/accent folding)
+    const grouped = new Map<string, number>();
+    for (const p of this.players) {
+      const trimmed = (this.drafts.get(p.id)?.[category] ?? '').trim();
+      if (!trimmed) continue;
+      grouped.set(trimmed, (grouped.get(trimmed) ?? 0) + 1);
+    }
+
+    return Array.from(grouped.entries())
+      .map(([answerKey, count]) => {
+        const contesters = categoryMap?.get(answerKey);
+        const contestCount = contesters?.size ?? 0;
+        const invalidated = this.isGroupInvalidated(contestCount);
+        return {
+          answerKey,
+          answer: answerKey,
+          count,
+          contestedByMe:
+            viewerPlayerId !== null ? (contesters?.has(viewerPlayerId) ?? false) : false,
+          contestCount,
+          contestThreshold: threshold,
+          invalidated,
+        };
+      })
+      // Alphabetical sort avoids leaking player queue order
+      .sort((a, b) => a.answer.localeCompare(b.answer, 'pt-BR'));
   }
 
   private advanceAuditCategory(): void {
     this.auditConfirmed.clear();
     if (this.auditCategoryIndex + 1 < this.config.categories.length) {
       this.auditCategoryIndex += 1;
+      this.startAuditCategoryTimer();
       this.callbacks?.emitState();
       return;
     }
@@ -519,16 +560,14 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
       });
     }
 
-    const othersCount = Math.max(0, this.players.length - 1);
-
     for (const category of this.config.categories) {
       const categoryMap = this.contests.get(category);
       const validNormCounts = new Map<string, number>();
 
       const playerMeta = this.players.map((p) => {
         const answer = (this.drafts.get(p.id)?.[category] ?? '').trim();
-        const contesters = categoryMap?.get(p.id)?.size ?? 0;
-        const invalidated = answer.length > 0 && contesters * 2 > othersCount;
+        const contestCount = categoryMap?.get(answer)?.size ?? 0;
+        const invalidated = answer.length > 0 && this.isGroupInvalidated(contestCount);
         const normalized = normalizeText(answer);
         if (answer.length > 0 && !invalidated) {
           validNormCounts.set(normalized, (validNormCounts.get(normalized) ?? 0) + 1);
