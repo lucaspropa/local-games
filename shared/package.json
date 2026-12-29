@@ -1,0 +1,18 @@
+{
+  "name": "@local-games/shared",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "tsc"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "types": "dist/index.d.ts",
+  "devDependencies": {
+    "typescript": "^7.1.2"
+  }
+}
