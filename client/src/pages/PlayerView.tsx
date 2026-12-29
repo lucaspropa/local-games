@@ -41,6 +41,7 @@ import { MasterPlayerView } from '../modes/master/MasterPlayerView.tsx';
 import { MostLikelyPlayerView } from '../modes/mostLikely/MostLikelyPlayerView.tsx';
 import { NeverHaveIEverPlayerView } from '../modes/neverHaveIEver/NeverHaveIEverPlayerView.tsx';
 import { StopPlayerView } from '../modes/stop/StopPlayerView.tsx';
+import { WavelengthPlayerView } from '../modes/wavelength/WavelengthPlayerView.tsx';
 import { WhoAmIPlayerView } from '../modes/whoAmI/WhoAmIPlayerView.tsx';
 
 interface PlayerViewProps {
@@ -682,6 +683,16 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
 
         {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.IMPOSTOR && (
           <ImpostorPlayerView
+            playerId={playerId}
+            players={roomState.players}
+            modeState={modeState}
+            connected={connected}
+            onAction={sendModeAction}
+          />
+        )}
+
+        {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.WAVELENGTH && (
+          <WavelengthPlayerView
             playerId={playerId}
             players={roomState.players}
             modeState={modeState}

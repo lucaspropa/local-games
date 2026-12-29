@@ -13,6 +13,7 @@ import { MasterModeEngine } from './modes/master.js';
 import { MostLikelyModeEngine } from './modes/mostLikely.js';
 import { NeverHaveIEverModeEngine } from './modes/neverHaveIEver.js';
 import { StopModeEngine } from './modes/stop.js';
+import { WavelengthModeEngine } from './modes/wavelength.js';
 import { WhoAmIModeEngine } from './modes/whoAmI.js';
 import type { ModeRuntimeDeps } from './modes/types.js';
 import { detectLocalNetwork } from './network.js';
@@ -127,6 +128,7 @@ const roomManager = new RoomManager({
     new MostLikelyModeEngine(runtimeDeps),
     new NeverHaveIEverModeEngine(runtimeDeps),
     new ImpostorModeEngine(runtimeDeps),
+    new WavelengthModeEngine(runtimeDeps),
   ],
   onStateChange: () => {
     for (const socketId of io.sockets.sockets.keys()) {

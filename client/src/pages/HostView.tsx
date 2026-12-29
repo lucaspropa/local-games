@@ -28,6 +28,7 @@ import {
   type RoomPlayer,
   type RoomState,
   type StopConfig,
+  type WavelengthConfig,
 } from '@local-games/shared';
 import { HostPinGate } from '../components/HostPinGate.tsx';
 import { KickDialog } from '../components/KickDialog.tsx';
@@ -42,6 +43,7 @@ import { MasterHostView } from '../modes/master/MasterHostView.tsx';
 import { MostLikelyHostView } from '../modes/mostLikely/MostLikelyHostView.tsx';
 import { NeverHaveIEverHostView } from '../modes/neverHaveIEver/NeverHaveIEverHostView.tsx';
 import { StopHostView } from '../modes/stop/StopHostView.tsx';
+import { WavelengthHostView } from '../modes/wavelength/WavelengthHostView.tsx';
 import { WhoAmIHostView } from '../modes/whoAmI/WhoAmIHostView.tsx';
 
 interface HostViewProps {
@@ -608,6 +610,16 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
           {!roomState.isGameOver && modeState?.mode === GameModeId.IMPOSTOR && (
             <ImpostorHostView
               players={roomState.players}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+              onHostAction={handleHostModeAction}
+            />
+          )}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.WAVELENGTH && (
+            <WavelengthHostView
+              players={roomState.players}
+              config={roomState.modeConfig as WavelengthConfig}
               modeState={modeState}
               onSelectPlayer={setSelectedPlayer}
               onHostAction={handleHostModeAction}

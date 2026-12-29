@@ -418,6 +418,49 @@ export interface ImpostorModeState {
   phaseEndsAt: number | null;
 }
 
+// ---------- WAVELENGTH ----------
+
+export const WavelengthPhase = {
+  MASTER_CLUE: 'MASTER_CLUE',
+  PLAYERS_GUESSING: 'PLAYERS_GUESSING',
+  REVEAL: 'REVEAL',
+} as const;
+
+export type WavelengthPhase = (typeof WavelengthPhase)[keyof typeof WavelengthPhase];
+
+export interface WavelengthConfig {
+  targetScore: number;
+  revealDurationSec: number;
+}
+
+export const DEFAULT_WAVELENGTH_CONFIG: WavelengthConfig = {
+  targetScore: 15,
+  revealDurationSec: 6,
+};
+
+export interface WavelengthGuessResult {
+  playerId: string;
+  playerName: string;
+  guess: number;
+  diff: number;
+  points: number;
+}
+
+export interface WavelengthModeState {
+  mode: typeof GameModeId.WAVELENGTH;
+  phase: WavelengthPhase;
+  roundNumber: number;
+  masterId: string | null;
+  leftLabel: string;
+  rightLabel: string;
+  clue: string;
+  target: number | null;
+  myGuess: number | null;
+  results: WavelengthGuessResult[];
+  masterBonusAwarded: boolean;
+  phaseEndsAt: number | null;
+}
+
 // ---------- UNIONS ----------
 
 export type AnyModeConfig =
@@ -426,7 +469,8 @@ export type AnyModeConfig =
   | WhoAmIConfig
   | MostLikelyConfig
   | NeverHaveIEverConfig
-  | ImpostorConfig;
+  | ImpostorConfig
+  | WavelengthConfig;
 
 export type AnyModeState =
   | MasterModeState
@@ -434,7 +478,8 @@ export type AnyModeState =
   | WhoAmIModeState
   | MostLikelyModeState
   | NeverHaveIEverModeState
-  | ImpostorModeState;
+  | ImpostorModeState
+  | WavelengthModeState;
 
 export interface RoomState {
   selectedMode: GameModeId;
