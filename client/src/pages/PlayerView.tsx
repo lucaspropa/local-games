@@ -445,7 +445,7 @@ export function PlayerView() {
               <Crown className="mx-auto h-8 w-8 text-amber-300" />
               <h1 className="mt-2 text-2xl font-extrabold text-white">Sua vez de ser Mestre!</h1>
               <p className="mt-1 text-sm text-amber-100/80">
-                Faça a pergunta oralmente e registre a resposta correta abaixo.
+                Faça a pergunta em voz alta e registre a resposta correta abaixo.
               </p>
             </div>
 
@@ -529,7 +529,7 @@ export function PlayerView() {
               {currentMaster?.name ?? 'O Mestre'} está escolhendo a resposta
             </h1>
             <p className="mt-2 text-sm text-slate-400">
-              Preste atenção na pergunta oral! As opções aparecerão assim que o Mestre confirmar.
+              Preste atenção na pergunta! As opções aparecerão assim que o Mestre confirmar.
             </p>
           </section>
         )}

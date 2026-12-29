@@ -3,11 +3,16 @@ import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import { Server } from 'socket.io';
-import type { ClientToServerEvents, ServerToClientEvents } from '@local-games/shared';
+import type {
+  ActionResult,
+  ClientToServerEvents,
+  ServerToClientEvents,
+} from '@local-games/shared';
 import { GameEngine } from './gameEngine.js';
 import { detectLocalNetwork } from './network.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
+const HOST_PIN = (process.env.HOST_PIN ?? '1701').trim();
 const CLIENT_DIST_DIR = path.resolve(__dirname, '../../client/dist');
 
 const app = express();
@@ -20,6 +25,16 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/network-info', (_req, res) => {
   res.json(detectLocalNetwork(PORT));
+});
+
+app.post('/api/host/auth', (req, res) => {
+  const body = req.body as { pin?: unknown } | undefined;
+  const rawPin = typeof body?.pin === 'string' ? body.pin.trim() : '';
+  if (rawPin.length > 0 && rawPin === HOST_PIN) {
+    res.status(200).json({ ok: true });
+    return;
+  }
+  res.status(401).json({ ok: false, error: 'PIN incorreto. Tente novamente.' });
 });
 
 app.use(express.static(CLIENT_DIST_DIR));
@@ -45,6 +60,18 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
 });
 
 const playerSockets = new Map<string, Set<string>>();
+const authorizedHostSockets = new Set<string>();
+
+function requireAuthorizedHost(
+  socketId: string,
+  ack?: (res: ActionResult) => void,
+): boolean {
+  if (authorizedHostSockets.has(socketId)) {
+    return true;
+  }
+  ack?.({ ok: false, error: 'Sessão do Host não autorizada.' });
+  return false;
+}
 
 function trackPlayerSocket(playerId: string, socketId: string): void {
   let sockets = playerSockets.get(playerId);
@@ -84,32 +111,45 @@ const engine = new GameEngine({
 });
 
 io.on('connection', (socket) => {
-  socket.on('host:join', () => {
+  socket.on('host:join', (payload, ack) => {
+    const rawPin = typeof payload?.pin === 'string' ? payload.pin.trim() : '';
+    if (rawPin.length === 0 || rawPin !== HOST_PIN) {
+      authorizedHostSockets.delete(socket.id);
+      ack?.({ ok: false, error: 'PIN incorreto.' });
+      return;
+    }
+    authorizedHostSockets.add(socket.id);
     void socket.join('hosts');
     socket.emit('game:state', engine.getPublicState());
+    ack?.({ ok: true });
   });
 
   socket.on('host:update_config', (config, ack) => {
+    if (!requireAuthorizedHost(socket.id, ack)) return;
     const res = engine.updateConfig(config);
     ack?.(res);
   });
 
   socket.on('host:start_game', (ack) => {
+    if (!requireAuthorizedHost(socket.id, ack)) return;
     const res = engine.startGame();
     ack?.(res);
   });
 
   socket.on('host:kick_player', (payload, ack) => {
+    if (!requireAuthorizedHost(socket.id, ack)) return;
     const res = engine.kickPlayer(payload.playerId);
     ack?.(res);
   });
 
   socket.on('host:restart_game', (ack) => {
+    if (!requireAuthorizedHost(socket.id, ack)) return;
     const res = engine.restartGame();
     ack?.(res);
   });
 
   socket.on('host:return_to_lobby', (ack) => {
+    if (!requireAuthorizedHost(socket.id, ack)) return;
     const res = engine.returnToLobby();
     ack?.(res);
   });
@@ -150,6 +190,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    authorizedHostSockets.delete(socket.id);
     untrackSocket(socket.id);
     engine.disconnectSocket(socket.id);
   });

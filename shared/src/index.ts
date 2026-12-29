@@ -80,7 +80,10 @@ export interface PlayerJoinResult extends ActionResult {
 }
 
 export interface ClientToServerEvents {
-  'host:join': () => void;
+  'host:join': (
+    payload: { pin: string },
+    ack?: (res: ActionResult) => void,
+  ) => void;
   'host:update_config': (
     config: Partial<MasterConfig>,
     ack?: (res: ActionResult) => void,

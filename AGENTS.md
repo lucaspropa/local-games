@@ -58,7 +58,7 @@ Um dispositivo central (**Host** — ex.: Xiaomi Mi 8 SE via Termux/Node.js cria
 1. **Entrada:** Informa apelido e entra na sala.
 2. **Ordem dos Turnos:** Sequência fixa (lista circular), com o Mestre da primeira rodada sorteado aleatoriamente ao iniciar a sessão.
 3. **Vez do Mestre (`MASTER_CHOOSING` -> `PLAYERS_ANSWERING`):**
-   - O Mestre faz a pergunta oralmente (fora do app).
+   - O Mestre faz a pergunta em voz alta (fora do app).
    - Na tela, escolhe a resposta correta entre **A, B, C ou D** OU digita no campo de **texto livre**.
    - **Regra de exclusividade:** se o Mestre preencher o campo de texto livre, as opções A, B, C e D desaparecem imediatamente (tanto para o Mestre quanto para os demais jogadores naquela rodada).
    - Ao clicar em **Confirmar**:
