@@ -27,12 +27,31 @@ Um dispositivo central (**Host** — ex.: Xiaomi Mi 8 SE via Termux/Node.js cria
    - Ao reconectar, o servidor re-hidrata imediatamente o estado atual da sala e da tela do jogador sem perda de pontos ou posição na fila.
 4. **Qualidade e Verificação:**
    - Linter oficial: **Oxlint** (`npm run lint`).
-   - Sempre valide alterações rodando `npm run lint` e `npm run build` antes de concluir uma tarefa.
+   - Sempre valide alterações rodando `npm run lint`, `npm test` e `npm run build` antes de concluir uma tarefa ou commitar.
    - Mantenha TypeScript estrito (sem `any` implícito ou explícito desnecessário).
 
 ---
 
-## 4. Especificação do Modo de Jogo: `MASTER`
+## 4. Git Flow e Regras de Branching (Obrigatório)
+Qualquer agente **DEVE** seguir estas regras antes de editar arquivos ou fazer commits:
+
+1. **Proibição de commits diretos na `main`:**
+   - **NUNCA** faça commits ou push direto na branch `main`.
+   - Antes de iniciar qualquer alteração, execute `git branch --show-current`. Se estiver na `main`, troque imediatamente para `develop` (ou crie uma branch a partir dela) antes de editar qualquer arquivo.
+2. **Estrutura de Branches (Git Flow):**
+   - `main`: Produção estável. Recebe alterações exclusivamente via Pull Request (merge de `develop` ou `hotfix/*`) e origina as tags de release (`v*.*.*`).
+   - `develop`: Branch padrão de integração contínua.
+   - `feature/<nome>`, `fix/<nome>`, `ci/<nome>`, `chore/<nome>`, `docs/<nome>`: Branches de trabalho criadas sempre a partir de `develop` atualizada (`git checkout develop && git pull && git checkout -b <tipo>/<nome>`).
+   - `hotfix/<nome>`: Uso exclusivo para correções emergenciais em produção, criada a partir de `main` e mergeada de volta em `main` e `develop`.
+3. **Fluxo Obrigatório para Agentes:**
+   - Sempre trabalhar em uma branch derivada de `develop` (ou diretamente em `develop` apenas se explicitamente solicitado pelo usuário).
+   - Seguir **Conventional Commits** (`feat:`, `fix:`, `ci:`, `refactor:`, `docs:`, `chore:`).
+   - Rodar `npm run lint`, `npm test` e `npm run build` antes de commitar.
+   - **Nunca** criar ou mover tags (`v*.*.*`) sem solicitação explícita do usuário.
+
+---
+
+## 5. Especificação do Modo de Jogo: `MASTER`
 
 ### Configurações da Sala (Editáveis pelo Host no Lobby)
 - `targetScore`: Limite de pontos para vitória (ex.: padrão `10`).
@@ -77,7 +96,7 @@ Um dispositivo central (**Host** — ex.: Xiaomi Mi 8 SE via Termux/Node.js cria
 
 ---
 
-## 5. Plano de Implementação (Sprints)
+## 6. Plano de Implementação (Sprints)
 Execute uma sprint por vez, validando `npm run lint` e `npm run build` ao final de cada uma:
 
 - **Sprint 1 — Fundação e Contratos:**
