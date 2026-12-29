@@ -2,10 +2,12 @@ import {
   GameModeId,
   type AnyModeConfig,
   type MasterConfig,
+  type MostLikelyConfig,
   type StopConfig,
   type WhoAmIConfig,
 } from '@local-games/shared';
 import { MasterConfigPanel } from '../modes/master/MasterConfigPanel.tsx';
+import { MostLikelyConfigPanel } from '../modes/mostLikely/MostLikelyConfigPanel.tsx';
 import { StopConfigPanel } from '../modes/stop/StopConfigPanel.tsx';
 import { WhoAmIConfigPanel } from '../modes/whoAmI/WhoAmIConfigPanel.tsx';
 
@@ -39,6 +41,13 @@ export function ModeConfigPanel({
       return (
         <WhoAmIConfigPanel
           config={modeConfig as WhoAmIConfig}
+          onUpdateConfig={(patch) => onUpdateConfig(patch)}
+        />
+      );
+    case GameModeId.MOST_LIKELY:
+      return (
+        <MostLikelyConfigPanel
+          config={modeConfig as MostLikelyConfig}
           onUpdateConfig={(patch) => onUpdateConfig(patch)}
         />
       );

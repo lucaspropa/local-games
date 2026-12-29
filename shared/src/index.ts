@@ -275,11 +275,60 @@ export interface WhoAmIModeState {
   totalCount: number;
 }
 
+// ---------- MOST_LIKELY ----------
+
+export const MostLikelyPhase = {
+  WRITING_PROMPT: 'WRITING_PROMPT',
+  VOTING: 'VOTING',
+  REVEAL: 'REVEAL',
+} as const;
+
+export type MostLikelyPhase = (typeof MostLikelyPhase)[keyof typeof MostLikelyPhase];
+
+export interface MostLikelyConfig {
+  promptSource: 'BANK' | 'PLAYERS';
+  totalRounds: number;
+  revealDurationSec: number;
+}
+
+export const DEFAULT_MOST_LIKELY_CONFIG: MostLikelyConfig = {
+  promptSource: 'BANK',
+  totalRounds: 10,
+  revealDurationSec: 6,
+};
+
+export interface MostLikelyVoteTally {
+  playerId: string;
+  playerName: string;
+  votes: number;
+  isTop: boolean;
+}
+
+export interface MostLikelyModeState {
+  mode: typeof GameModeId.MOST_LIKELY;
+  phase: MostLikelyPhase;
+  roundNumber: number;
+  totalRounds: number;
+  authorId: string | null;
+  promptText: string;
+  promptCategory: string | null;
+  suggestion: string | null;
+  myVote: string | null;
+  voteTally: MostLikelyVoteTally[];
+  mostVotedIds: string[];
+  winnersOfRound: string[];
+  phaseEndsAt: number | null;
+}
+
 // ---------- UNIONS ----------
 
-export type AnyModeConfig = MasterConfig | StopConfig | WhoAmIConfig;
+export type AnyModeConfig = MasterConfig | StopConfig | WhoAmIConfig | MostLikelyConfig;
 
-export type AnyModeState = MasterModeState | StopModeState | WhoAmIModeState;
+export type AnyModeState =
+  | MasterModeState
+  | StopModeState
+  | WhoAmIModeState
+  | MostLikelyModeState;
 
 export interface RoomState {
   selectedMode: GameModeId;

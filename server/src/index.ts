@@ -9,6 +9,7 @@ import type {
   ServerToClientEvents,
 } from '@local-games/shared';
 import { MasterModeEngine } from './modes/master.js';
+import { MostLikelyModeEngine } from './modes/mostLikely.js';
 import { StopModeEngine } from './modes/stop.js';
 import { WhoAmIModeEngine } from './modes/whoAmI.js';
 import type { ModeRuntimeDeps } from './modes/types.js';
@@ -121,6 +122,7 @@ const roomManager = new RoomManager({
     new MasterModeEngine(runtimeDeps),
     new StopModeEngine(runtimeDeps),
     new WhoAmIModeEngine(runtimeDeps),
+    new MostLikelyModeEngine(runtimeDeps),
   ],
   onStateChange: () => {
     for (const socketId of io.sockets.sockets.keys()) {

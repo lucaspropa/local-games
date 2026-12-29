@@ -37,6 +37,7 @@ import {
 } from '../lib/playerId.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
 import { MasterPlayerView } from '../modes/master/MasterPlayerView.tsx';
+import { MostLikelyPlayerView } from '../modes/mostLikely/MostLikelyPlayerView.tsx';
 import { StopPlayerView } from '../modes/stop/StopPlayerView.tsx';
 import { WhoAmIPlayerView } from '../modes/whoAmI/WhoAmIPlayerView.tsx';
 
@@ -647,6 +648,16 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
 
         {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.WHO_AM_I && (
           <WhoAmIPlayerView
+            playerId={playerId}
+            players={roomState.players}
+            modeState={modeState}
+            connected={connected}
+            onAction={sendModeAction}
+          />
+        )}
+
+        {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.MOST_LIKELY && (
+          <MostLikelyPlayerView
             playerId={playerId}
             players={roomState.players}
             modeState={modeState}

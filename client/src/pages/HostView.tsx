@@ -22,6 +22,7 @@ import {
   MasterPhase,
   type ActionResult,
   type MasterConfig,
+  type MostLikelyConfig,
   type NetworkInfo,
   type RoomPlayer,
   type RoomState,
@@ -36,6 +37,7 @@ import { QrModal } from '../components/QrModal.tsx';
 import { clearStoredHostPin, readStoredHostPin } from '../lib/hostAuth.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
 import { MasterHostView } from '../modes/master/MasterHostView.tsx';
+import { MostLikelyHostView } from '../modes/mostLikely/MostLikelyHostView.tsx';
 import { StopHostView } from '../modes/stop/StopHostView.tsx';
 import { WhoAmIHostView } from '../modes/whoAmI/WhoAmIHostView.tsx';
 
@@ -574,6 +576,16 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
           {!roomState.isGameOver && modeState?.mode === GameModeId.WHO_AM_I && (
             <WhoAmIHostView
               players={roomState.players}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+              onHostAction={handleHostModeAction}
+            />
+          )}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.MOST_LIKELY && (
+            <MostLikelyHostView
+              players={roomState.players}
+              config={roomState.modeConfig as MostLikelyConfig}
               modeState={modeState}
               onSelectPlayer={setSelectedPlayer}
               onHostAction={handleHostModeAction}
