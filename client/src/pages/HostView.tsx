@@ -7,7 +7,6 @@ import {
   Play,
   QrCode,
   RotateCcw,
-  Settings2,
   Trophy,
   Users,
   Wifi,
@@ -18,61 +17,38 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnswerMode,
   DEFAULT_MASTER_CONFIG,
-  GamePhase,
+  GAME_MODES,
+  GameModeId,
+  MasterPhase,
   type ActionResult,
-  type GameState,
   type MasterConfig,
   type NetworkInfo,
-  type PlayerPublicState,
+  type RoomPlayer,
+  type RoomState,
 } from '@local-games/shared';
 import { HostPinGate } from '../components/HostPinGate.tsx';
 import { KickDialog } from '../components/KickDialog.tsx';
-import { NumberSetting } from '../components/NumberSetting.tsx';
+import { ModeConfigPanel } from '../components/ModeConfigPanel.tsx';
+import { ModeSelector } from '../components/ModeSelector.tsx';
 import { PlayerQueueList } from '../components/PlayerQueueList.tsx';
 import { QrModal } from '../components/QrModal.tsx';
 import { clearStoredHostPin, readStoredHostPin } from '../lib/hostAuth.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
+import { MasterHostView } from '../modes/master/MasterHostView.tsx';
 
 interface HostViewProps {
   onSwitchToPlayer: () => void;
 }
 
-function useCountdown(phaseEndsAt: number | null, totalDurationSec: number) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!phaseEndsAt) {
-      return;
-    }
-
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [phaseEndsAt]);
-
-  const remainingMs = phaseEndsAt ? Math.max(0, phaseEndsAt - nowMs) : 0;
-  const totalMs = Math.max(1000, totalDurationSec * 1000);
-  const progressPct = phaseEndsAt ? Math.min(100, Math.max(0, (remainingMs / totalMs) * 100)) : 0;
-  const secondsLeft = Math.min(totalDurationSec, Math.ceil(remainingMs / 1000));
-
-  return { secondsLeft, progressPct };
-}
-
-const INITIAL_GAME_STATE: GameState = {
-  phase: GamePhase.LOBBY,
-  config: DEFAULT_MASTER_CONFIG,
+const INITIAL_ROOM_STATE: RoomState = {
+  selectedMode: GameModeId.MASTER,
+  availableModes: [GameModeId.MASTER],
+  isPlaying: false,
+  isGameOver: false,
   players: [],
-  round: {
-    roundNumber: 0,
-    masterId: null,
-    answerMode: null,
-    earlyEndAvailable: false,
-    revealedAnswer: null,
-    winnersOfRound: [],
-    phaseEndsAt: null,
-  },
   winnerIds: [],
+  modeConfig: DEFAULT_MASTER_CONFIG,
+  modeState: null,
 };
 
 type AuthStatus = 'checking' | 'locked' | 'authenticated';
@@ -86,11 +62,11 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
 
   const socketRef = useRef<GameSocket | null>(null);
   const [connected, setConnected] = useState(false);
-  const [gameState, setGameState] = useState<GameState>(INITIAL_GAME_STATE);
+  const [roomState, setRoomState] = useState<RoomState>(INITIAL_ROOM_STATE);
   const [networkInfo, setNetworkInfo] = useState<NetworkInfo | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
-  const [selectedPlayer, setSelectedPlayer] = useState<PlayerPublicState | null>(null);
+  const [selectedPlayer, setSelectedPlayer] = useState<RoomPlayer | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -172,8 +148,8 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
       setConnected(false);
     };
 
-    const handleState = (state: GameState) => {
-      setGameState(state);
+    const handleState = (state: RoomState) => {
+      setRoomState(state);
       setSelectedPlayer((prev) =>
         prev ? (state.players.find((p) => p.id === prev.id) ?? null) : null,
       );
@@ -181,13 +157,13 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
 
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
-    socket.on('game:state', handleState);
+    socket.on('room:state', handleState);
 
     return () => {
       active = false;
       socket.off('connect', handleConnect);
       socket.off('disconnect', handleDisconnect);
-      socket.off('game:state', handleState);
+      socket.off('room:state', handleState);
       socket.disconnect();
       socketRef.current = null;
     };
@@ -199,7 +175,14 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
     setAuthStatus('authenticated');
   };
 
-  const updateConfig = (patch: Partial<MasterConfig>) => {
+  const handleSelectMode = (mode: GameModeId) => {
+    setErrorMsg(null);
+    socketRef.current?.emit('host:select_mode', { mode }, (res) => {
+      if (!res.ok && res.error) setErrorMsg(res.error);
+    });
+  };
+
+  const handleUpdateConfig = (patch: Record<string, unknown>) => {
     setErrorMsg(null);
     socketRef.current?.emit('host:update_config', patch, (res) => {
       if (!res.ok && res.error) setErrorMsg(res.error);
@@ -236,32 +219,16 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
     });
   };
 
-  const currentMaster = useMemo(
-    () => gameState.players.find((p) => p.id === gameState.round.masterId) ?? null,
-    [gameState.players, gameState.round.masterId],
-  );
-
-  const nonMasters = useMemo(
-    () => gameState.players.filter((p) => p.id !== gameState.round.masterId),
-    [gameState.players, gameState.round.masterId],
-  );
-
-  const answeredCount = nonMasters.filter((p) => p.hasSubmitted).length;
-
   const sortedRanking = useMemo(
     () =>
-      [...gameState.players].sort(
+      [...roomState.players].sort(
         (a, b) => b.score - a.score || a.orderIndex - b.orderIndex,
       ),
-    [gameState.players],
+    [roomState.players],
   );
 
-  const phaseDurationSec =
-    gameState.phase === GamePhase.REVEAL_ANSWER
-      ? gameState.config.revealDurationSec
-      : gameState.config.scoreDurationSec;
-
-  const countdown = useCountdown(gameState.round.phaseEndsAt, phaseDurationSec);
+  const selectedModeInfo = GAME_MODES.find((m) => m.id === roomState.selectedMode);
+  const minPlayers = selectedModeInfo?.minPlayers ?? 2;
   const displayUrl = networkInfo?.url ?? window.location.origin;
 
   if (authStatus === 'checking') {
@@ -283,7 +250,7 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
         <section className="flex flex-col items-center justify-center rounded-3xl border border-slate-800 bg-slate-900/90 p-6 text-center shadow-2xl lg:col-span-5">
           <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-indigo-300">
             {connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-            <span>{connected ? 'Modo MASTER · Host' : 'Reconectando...'}</span>
+            <span>{connected ? `${selectedModeInfo?.name ?? 'Host'} · LAN` : 'Reconectando...'}</span>
           </div>
 
           <h1 className="text-3xl font-extrabold tracking-tight text-white">Local Games</h1>
@@ -309,50 +276,17 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
         </section>
 
         <section className="flex flex-col gap-6 lg:col-span-7">
-          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
-            <div className="mb-4 flex items-center gap-2">
-              <Settings2 className="h-5 w-5 text-indigo-400" />
-              <h2 className="text-lg font-bold text-white">Configurações da Sala</h2>
-            </div>
+          <ModeSelector
+            selectedMode={roomState.selectedMode}
+            availableModes={roomState.availableModes}
+            onSelectMode={handleSelectMode}
+          />
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <NumberSetting
-                id="cfg-target"
-                label="Pontos para vitória"
-                value={gameState.config.targetScore}
-                min={1}
-                max={100}
-                onChange={(targetScore) => updateConfig({ targetScore })}
-              />
-              <NumberSetting
-                id="cfg-reveal"
-                label="Tempo de revelação"
-                suffix="s"
-                value={gameState.config.revealDurationSec}
-                min={1}
-                max={60}
-                onChange={(revealDurationSec) => updateConfig({ revealDurationSec })}
-              />
-              <NumberSetting
-                id="cfg-score"
-                label="Tempo de pontuação"
-                suffix="s"
-                value={gameState.config.scoreDurationSec}
-                min={1}
-                max={60}
-                onChange={(scoreDurationSec) => updateConfig({ scoreDurationSec })}
-              />
-              <NumberSetting
-                id="cfg-early-end"
-                label="Encerrar antecipado"
-                suffix="s"
-                value={gameState.config.earlyEndDelaySec}
-                min={0}
-                max={60}
-                onChange={(earlyEndDelaySec) => updateConfig({ earlyEndDelaySec })}
-              />
-            </div>
-          </div>
+          <ModeConfigPanel
+            selectedMode={roomState.selectedMode}
+            modeConfig={roomState.modeConfig}
+            onUpdateConfig={handleUpdateConfig}
+          />
 
           <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
             <div className="mb-4 flex items-center justify-between">
@@ -361,14 +295,12 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
                 <h2 className="text-lg font-bold text-white">Jogadores Conectados</h2>
               </div>
               <span className="rounded-full bg-slate-800 px-3 py-1 font-mono text-sm font-bold text-slate-200">
-                {gameState.players.length}
+                {roomState.players.length}
               </span>
             </div>
 
             <PlayerQueueList
-              players={gameState.players}
-              phase={gameState.phase}
-              masterId={gameState.round.masterId}
+              players={roomState.players}
               onSelectPlayer={setSelectedPlayer}
               compact
             />
@@ -385,9 +317,9 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-800 bg-slate-950/90 p-4 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="hidden text-sm text-slate-400 md:block">
-            {gameState.players.length < 2
-              ? 'Aguardando pelo menos 2 jogadores para iniciar.'
-              : `${gameState.players.length} jogadores prontos · Meta: ${gameState.config.targetScore} pts`}
+            {roomState.players.length < minPlayers
+              ? `Aguardando pelo menos ${minPlayers} jogadores para ${selectedModeInfo?.name ?? 'iniciar'}.`
+              : `${roomState.players.length} jogadores prontos · ${selectedModeInfo?.name ?? ''}`}
           </div>
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <button
@@ -401,7 +333,7 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
             <button
               type="button"
               onClick={handleStartGame}
-              disabled={gameState.players.length < 2 || !connected}
+              disabled={roomState.players.length < minPlayers || !connected}
               className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-indigo-500 px-8 py-4 text-lg font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none sm:w-auto sm:min-w-52"
             >
               <Play className="h-5 w-5 fill-current" />
@@ -414,12 +346,34 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
   );
 
   const renderHeader = () => {
-    const modeLabel =
-      gameState.round.answerMode === AnswerMode.FREE_TEXT
-        ? 'Texto Livre'
-        : gameState.round.answerMode === AnswerMode.MULTIPLE_CHOICE
-          ? 'A / B / C / D'
-          : null;
+    let statusBadge = null;
+    let roundLabel: string | null = null;
+
+    if (roomState.modeState?.mode === GameModeId.MASTER) {
+      const ms = roomState.modeState;
+      roundLabel = ms.roundNumber > 0 ? `Rodada ${ms.roundNumber}` : null;
+      if (ms.phase === MasterPhase.PLAYERS_ANSWERING) {
+        const nonMasters = roomState.players.filter((p) => p.id !== ms.masterId);
+        const answered = nonMasters.filter((p) => p.status === 'confirmed').length;
+        const modeLabel =
+          ms.answerMode === AnswerMode.FREE_TEXT
+            ? 'Texto Livre'
+            : ms.answerMode === AnswerMode.MULTIPLE_CHOICE
+              ? 'A / B / C / D'
+              : null;
+        statusBadge = (
+          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-950/50 px-3 py-1 text-xs font-semibold text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span className="font-mono">
+              {answered}/{nonMasters.length}
+            </span>
+            {modeLabel && (
+              <span className="hidden text-emerald-200/80 sm:inline">· {modeLabel}</span>
+            )}
+          </div>
+        );
+      }
+    }
 
     return (
       <header className="relative z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/90 px-4 py-3 backdrop-blur-md sm:px-6">
@@ -469,28 +423,20 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
             </div>
           )}
 
-          {gameState.phase === GamePhase.PLAYERS_ANSWERING && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-950/50 px-3 py-1 text-xs font-semibold text-emerald-300">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span className="font-mono">
-                {answeredCount}/{nonMasters.length}
-              </span>
-              {modeLabel && (
-                <span className="hidden text-emerald-200/80 sm:inline">· {modeLabel}</span>
-              )}
-            </div>
-          )}
+          {statusBadge}
         </div>
 
         <div className="flex items-center gap-2.5 sm:gap-3">
-          {gameState.round.roundNumber > 0 && (
-            <span className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200">
-              Rodada {gameState.round.roundNumber}
+          {selectedModeInfo && (
+            <span className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-300">
+              {selectedModeInfo.name}
             </span>
           )}
-          <span className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-300">
-            Meta: {gameState.config.targetScore} pts
-          </span>
+          {roundLabel && (
+            <span className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200">
+              {roundLabel}
+            </span>
+          )}
           {!connected && (
             <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-1 text-xs font-semibold text-rose-300">
               <WifiOff className="h-3.5 w-3.5" />
@@ -502,166 +448,118 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
     );
   };
 
-  const renderActiveMatch = () => (
-    <div className="flex min-h-svh flex-col bg-slate-950 text-slate-100">
-      {renderHeader()}
+  const renderGameOver = () => (
+    <>
+      <section className="rounded-3xl border-2 border-amber-400/70 bg-gradient-to-b from-amber-500/20 to-slate-900 p-8 text-center shadow-2xl">
+        <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-400 text-slate-950 shadow-lg shadow-amber-400/30">
+          <Trophy className="h-9 w-9" />
+        </div>
+        <p className="text-xs font-bold uppercase tracking-widest text-amber-300">
+          Fim de Partida
+        </p>
+        <h2 className="mt-1 text-4xl font-black text-white">Pódio Final</h2>
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-5 sm:p-8">
-        {errorMsg && (
-          <div className="rounded-2xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
-            {errorMsg}
-          </div>
-        )}
-
-        {gameState.phase === GamePhase.REVEAL_ANSWER && (
-          <section className="rounded-3xl border-2 border-indigo-400/60 bg-indigo-950/35 p-8 text-center shadow-2xl">
-            <p className="text-xs font-bold uppercase tracking-widest text-indigo-300">
-              Resposta Oficial do Mestre ({currentMaster?.name})
-            </p>
-            <div className="mt-4 inline-block min-w-44 rounded-3xl bg-white px-8 py-5 text-4xl font-black text-slate-950 shadow-xl sm:text-5xl">
-              {gameState.round.revealedAnswer ?? '—'}
-            </div>
-            <div className="mx-auto mt-6 max-w-md">
-              <div className="mb-1 flex justify-between text-xs text-slate-300">
-                <span>Calculando pontuação em breve...</span>
-                <span className="font-mono">{countdown.secondsLeft}s</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-indigo-400 transition-all duration-100"
-                  style={{ width: `${countdown.progressPct}%` }}
-                />
-              </div>
-            </div>
-          </section>
-        )}
-
-        {gameState.phase === GamePhase.SCORE_DISTRIBUTION && (
-          <section className="rounded-3xl border-2 border-emerald-400/60 bg-emerald-950/35 p-6 text-center shadow-2xl">
-            <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">
-              Pontuação da Rodada
-            </p>
-            <h2 className="mt-1 text-2xl font-extrabold text-white">
-              {gameState.round.winnersOfRound.length === 0
-                ? 'Ninguém acertou desta vez!'
-                : `${gameState.round.winnersOfRound.length} ${
-                    gameState.round.winnersOfRound.length === 1
-                      ? 'jogador acertou'
-                      : 'jogadores acertaram'
-                  }!`}
-            </h2>
-            <p className="mt-1.5 text-sm text-emerald-100/80">
-              Resposta do Mestre:{' '}
-              <strong className="rounded-lg bg-white/15 px-2 py-0.5 text-white">
-                {gameState.round.revealedAnswer ?? '—'}
-              </strong>
-            </p>
-            <div className="mx-auto mt-5 max-w-md">
-              <div className="mb-1 flex justify-between text-xs text-slate-300">
-                <span>Próxima rodada em</span>
-                <span className="font-mono">{countdown.secondsLeft}s</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-emerald-400 transition-all duration-100"
-                  style={{ width: `${countdown.progressPct}%` }}
-                />
-              </div>
-            </div>
-          </section>
-        )}
-
-        {gameState.phase === GamePhase.GAME_OVER && (
-          <section className="rounded-3xl border-2 border-amber-400/70 bg-gradient-to-b from-amber-500/20 to-slate-900 p-8 text-center shadow-2xl">
-            <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-400 text-slate-950 shadow-lg shadow-amber-400/30">
-              <Trophy className="h-9 w-9" />
-            </div>
-            <p className="text-xs font-bold uppercase tracking-widest text-amber-300">
-              Fim de Partida
-            </p>
-            <h2 className="mt-1 text-4xl font-black text-white">Pódio Final</h2>
-
-            <div className="mx-auto mt-6 grid max-w-3xl gap-3 sm:grid-cols-3">
-              {sortedRanking.slice(0, 3).map((player, index) => {
-                const isChampion = gameState.winnerIds.includes(player.id);
-                return (
-                  <div
-                    key={player.id}
-                    className={`flex flex-col items-center rounded-2xl border p-5 ${
-                      isChampion
-                        ? 'border-amber-400 bg-amber-500/20'
-                        : 'border-slate-700 bg-slate-900/90'
-                    }`}
-                  >
-                    <Medal
-                      className={`h-7 w-7 ${
-                        index === 0
-                          ? 'text-amber-300'
-                          : index === 1
-                            ? 'text-slate-300'
-                            : 'text-orange-400'
-                      }`}
-                    />
-                    <span className="mt-2 text-xs font-bold uppercase text-slate-400">
-                      {index + 1}º Lugar
-                    </span>
-                    <span className="mt-1 truncate text-xl font-extrabold text-white">
-                      {player.name}
-                    </span>
-                    <span className="mt-2 font-mono text-3xl font-black text-amber-300">
-                      {player.score}
-                    </span>
-                    <span className="text-xs text-slate-400">pontos</span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
-              <button
-                type="button"
-                onClick={handleRestartGame}
-                disabled={gameState.players.length < 2}
-                className="inline-flex items-center gap-2 rounded-2xl bg-indigo-500 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400 disabled:opacity-50"
+        <div className="mx-auto mt-6 grid max-w-3xl gap-3 sm:grid-cols-3">
+          {sortedRanking.slice(0, 3).map((player, index) => {
+            const isChampion = roomState.winnerIds.includes(player.id);
+            return (
+              <div
+                key={player.id}
+                className={`flex flex-col items-center rounded-2xl border p-5 ${
+                  isChampion
+                    ? 'border-amber-400 bg-amber-500/20'
+                    : 'border-slate-700 bg-slate-900/90'
+                }`}
               >
-                <RotateCcw className="h-5 w-5" />
-                Iniciar Nova Partida
-              </button>
-              <button
-                type="button"
-                onClick={handleReturnToLobby}
-                className="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-800 px-6 py-3.5 text-base font-semibold text-slate-200 transition hover:bg-slate-700"
-              >
-                <Home className="h-5 w-5" />
-                Voltar ao Lobby
-              </button>
-            </div>
-          </section>
-        )}
+                <Medal
+                  className={`h-7 w-7 ${
+                    index === 0
+                      ? 'text-amber-300'
+                      : index === 1
+                        ? 'text-slate-300'
+                        : 'text-orange-400'
+                  }`}
+                />
+                <span className="mt-2 text-xs font-bold uppercase text-slate-400">
+                  {index + 1}º Lugar
+                </span>
+                <span className="mt-1 truncate text-xl font-extrabold text-white">
+                  {player.name}
+                </span>
+                <span className="mt-2 font-mono text-3xl font-black text-amber-300">
+                  {player.score}
+                </span>
+                <span className="text-xs text-slate-400">pontos</span>
+              </div>
+            );
+          })}
+        </div>
 
-        <section className="flex flex-1 flex-col justify-center">
-          <div className="mb-4 flex items-center gap-2.5">
-            <Users className="h-5 w-5 text-slate-400" />
-            <h2 className="text-lg font-bold tracking-tight text-slate-200 sm:text-xl">
-              Jogadores e Pontuação
-            </h2>
-          </div>
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={handleRestartGame}
+            disabled={roomState.players.length < minPlayers}
+            className="inline-flex items-center gap-2 rounded-2xl bg-indigo-500 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400 disabled:opacity-50"
+          >
+            <RotateCcw className="h-5 w-5" />
+            Iniciar Nova Partida
+          </button>
+          <button
+            type="button"
+            onClick={handleReturnToLobby}
+            className="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-800 px-6 py-3.5 text-base font-semibold text-slate-200 transition hover:bg-slate-700"
+          >
+            <Home className="h-5 w-5" />
+            Voltar ao Lobby
+          </button>
+        </div>
+      </section>
 
-          <PlayerQueueList
-            players={gameState.players}
-            phase={gameState.phase}
-            masterId={gameState.round.masterId}
-            onSelectPlayer={setSelectedPlayer}
-            prominent
-          />
-        </section>
-      </main>
-    </div>
+      <section className="flex flex-1 flex-col justify-center">
+        <PlayerQueueList
+          players={roomState.players}
+          onSelectPlayer={setSelectedPlayer}
+          prominent
+        />
+      </section>
+    </>
   );
+
+  const renderActiveMatch = () => {
+    const modeState = roomState.modeState;
+
+    return (
+      <div className="flex min-h-svh flex-col bg-slate-950 text-slate-100">
+        {renderHeader()}
+
+        <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-5 sm:p-8">
+          {errorMsg && (
+            <div className="rounded-2xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
+              {errorMsg}
+            </div>
+          )}
+
+          {roomState.isGameOver && renderGameOver()}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.MASTER && (
+            <MasterHostView
+              players={roomState.players}
+              config={roomState.modeConfig as MasterConfig}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+            />
+          )}
+        </main>
+      </div>
+    );
+  };
+
+  const isLobby = !roomState.isPlaying && !roomState.isGameOver;
 
   return (
     <>
-      {gameState.phase === GamePhase.LOBBY ? renderLobby() : renderActiveMatch()}
+      {isLobby ? renderLobby() : renderActiveMatch()}
 
       <QrModal
         open={qrModalOpen}

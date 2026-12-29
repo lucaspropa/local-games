@@ -1,12 +1,14 @@
 import { Home, Play, RotateCcw, Settings2, X } from 'lucide-react';
-import { GamePhase, type GameState, type MasterConfig } from '@local-games/shared';
-import { NumberSetting } from './NumberSetting.tsx';
+import { GAME_MODES, type GameModeId, type RoomState } from '@local-games/shared';
+import { ModeConfigPanel } from './ModeConfigPanel.tsx';
+import { ModeSelector } from './ModeSelector.tsx';
 
 interface HostControlsModalProps {
   open: boolean;
-  gameState: GameState;
+  roomState: RoomState;
   errorMsg: string | null;
-  onUpdateConfig: (patch: Partial<MasterConfig>) => void;
+  onSelectMode: (mode: GameModeId) => void;
+  onUpdateConfig: (patch: Record<string, unknown>) => void;
   onStartGame: () => void;
   onRestartGame: () => void;
   onReturnToLobby: () => void;
@@ -15,8 +17,9 @@ interface HostControlsModalProps {
 
 export function HostControlsModal({
   open,
-  gameState,
+  roomState,
   errorMsg,
+  onSelectMode,
   onUpdateConfig,
   onStartGame,
   onRestartGame,
@@ -25,8 +28,10 @@ export function HostControlsModal({
 }: HostControlsModalProps) {
   if (!open) return null;
 
-  const isLobby = gameState.phase === GamePhase.LOBBY;
-  const isGameOver = gameState.phase === GamePhase.GAME_OVER;
+  const isLobby = !roomState.isPlaying && !roomState.isGameOver;
+  const isGameOver = roomState.isGameOver;
+  const modeInfo = GAME_MODES.find((m) => m.id === roomState.selectedMode);
+  const minPlayers = modeInfo?.minPlayers ?? 2;
 
   return (
     <div
@@ -37,7 +42,7 @@ export function HostControlsModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88svh] w-full max-w-md flex-col rounded-3xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
+        className="flex max-h-[88svh] w-full max-w-lg flex-col rounded-3xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -64,56 +69,30 @@ export function HostControlsModal({
 
           {isLobby && (
             <>
-              <div className="flex flex-col gap-2.5">
-                <NumberSetting
-                  id="modal-cfg-target"
-                  label="Pontos para vitória"
-                  value={gameState.config.targetScore}
-                  min={1}
-                  max={100}
-                  onChange={(targetScore) => onUpdateConfig({ targetScore })}
-                />
-                <NumberSetting
-                  id="modal-cfg-reveal"
-                  label="Tempo de revelação"
-                  suffix="s"
-                  value={gameState.config.revealDurationSec}
-                  min={1}
-                  max={60}
-                  onChange={(revealDurationSec) => onUpdateConfig({ revealDurationSec })}
-                />
-                <NumberSetting
-                  id="modal-cfg-score"
-                  label="Tempo de pontuação"
-                  suffix="s"
-                  value={gameState.config.scoreDurationSec}
-                  min={1}
-                  max={60}
-                  onChange={(scoreDurationSec) => onUpdateConfig({ scoreDurationSec })}
-                />
-                <NumberSetting
-                  id="modal-cfg-early-end"
-                  label="Encerrar antecipado"
-                  suffix="s"
-                  value={gameState.config.earlyEndDelaySec}
-                  min={0}
-                  max={60}
-                  onChange={(earlyEndDelaySec) => onUpdateConfig({ earlyEndDelaySec })}
-                />
-              </div>
+              <ModeSelector
+                selectedMode={roomState.selectedMode}
+                availableModes={roomState.availableModes}
+                onSelectMode={onSelectMode}
+              />
+
+              <ModeConfigPanel
+                selectedMode={roomState.selectedMode}
+                modeConfig={roomState.modeConfig}
+                onUpdateConfig={onUpdateConfig}
+              />
 
               <button
                 type="button"
                 onClick={onStartGame}
-                disabled={gameState.players.length < 2}
+                disabled={roomState.players.length < minPlayers}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none"
               >
                 <Play className="h-5 w-5 fill-current" />
                 Iniciar Partida
               </button>
-              {gameState.players.length < 2 && (
+              {roomState.players.length < minPlayers && (
                 <p className="text-center text-xs text-slate-400">
-                  É necessário pelo menos 2 jogadores para iniciar.
+                  É necessário pelo menos {minPlayers} jogadores para este modo.
                 </p>
               )}
             </>
@@ -124,7 +103,7 @@ export function HostControlsModal({
               <button
                 type="button"
                 onClick={onRestartGame}
-                disabled={gameState.players.length < 2}
+                disabled={roomState.players.length < minPlayers}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400 disabled:opacity-50"
               >
                 <RotateCcw className="h-5 w-5" />
@@ -143,31 +122,11 @@ export function HostControlsModal({
 
           {!isLobby && !isGameOver && (
             <>
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3">
-                  <p className="text-slate-400">Meta</p>
-                  <p className="mt-0.5 font-mono text-lg font-bold text-white">
-                    {gameState.config.targetScore} pts
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3">
-                  <p className="text-slate-400">Revelação</p>
-                  <p className="mt-0.5 font-mono text-lg font-bold text-white">
-                    {gameState.config.revealDurationSec}s
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3">
-                  <p className="text-slate-400">Pontuação</p>
-                  <p className="mt-0.5 font-mono text-lg font-bold text-white">
-                    {gameState.config.scoreDurationSec}s
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3">
-                  <p className="text-slate-400">Encerrar antecipado</p>
-                  <p className="mt-0.5 font-mono text-lg font-bold text-white">
-                    {gameState.config.earlyEndDelaySec}s
-                  </p>
-                </div>
+              <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 text-center">
+                <p className="text-xs uppercase tracking-wider text-slate-400">Modo atual</p>
+                <p className="mt-1 text-lg font-bold text-white">
+                  {modeInfo?.name ?? roomState.selectedMode}
+                </p>
               </div>
 
               <button

@@ -1,27 +1,32 @@
 import { Trophy, X } from 'lucide-react';
-import type { GameState, PlayerPublicState } from '@local-games/shared';
+import { GAME_MODES, GameModeId, type RoomPlayer, type RoomState } from '@local-games/shared';
 import { PlayerQueueList } from './PlayerQueueList.tsx';
 
 interface ScoreboardModalProps {
   open: boolean;
-  gameState: GameState;
+  roomState: RoomState;
   title?: string;
-  subtitle?: string;
   highlightPlayerId?: string | null;
-  onSelectPlayer?: (player: PlayerPublicState) => void;
+  onSelectPlayer?: (player: RoomPlayer) => void;
   onClose: () => void;
 }
 
 export function ScoreboardModal({
   open,
-  gameState,
+  roomState,
   title = 'Placar e Status',
-  subtitle,
   highlightPlayerId = null,
   onSelectPlayer,
   onClose,
 }: ScoreboardModalProps) {
   if (!open) return null;
+
+  const modeInfo = GAME_MODES.find((m) => m.id === roomState.selectedMode);
+  const masterId =
+    roomState.modeState?.mode === GameModeId.MASTER ||
+    (roomState.modeState !== null && 'masterId' in roomState.modeState)
+      ? (roomState.modeState.masterId ?? null)
+      : null;
 
   return (
     <div
@@ -41,15 +46,11 @@ export function ScoreboardModal({
               <Trophy className="h-5 w-5 text-amber-400" />
               <h2 className="text-xl font-extrabold text-white">{title}</h2>
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              {gameState.round.roundNumber > 0 && (
-                <span>Rodada {gameState.round.roundNumber}</span>
-              )}
-              <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 font-semibold text-indigo-300">
-                Meta: {gameState.config.targetScore} pts
-              </span>
-              {subtitle && <span>{subtitle}</span>}
-            </div>
+            {modeInfo && (
+              <p className="mt-1 text-xs font-medium text-indigo-300">
+                Modo: {modeInfo.name}
+              </p>
+            )}
           </div>
 
           <button
@@ -64,9 +65,9 @@ export function ScoreboardModal({
 
         <div className="overflow-y-auto pr-1">
           <PlayerQueueList
-            players={gameState.players}
-            phase={gameState.phase}
-            masterId={gameState.round.masterId}
+            players={roomState.players}
+            isPlaying={roomState.isPlaying}
+            masterId={masterId}
             highlightPlayerId={highlightPlayerId}
             {...(onSelectPlayer ? { onSelectPlayer } : {})}
             compact

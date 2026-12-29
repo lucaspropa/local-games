@@ -1,11 +1,12 @@
 import { CheckCircle2, Clock, Crown, WifiOff } from 'lucide-react';
-import { GamePhase, type PlayerPublicState } from '@local-games/shared';
+import type { RoomPlayer } from '@local-games/shared';
 
 interface PlayerQueueListProps {
-  players: PlayerPublicState[];
-  phase: GamePhase;
-  masterId: string | null;
-  onSelectPlayer?: (player: PlayerPublicState) => void;
+  players: RoomPlayer[];
+  isPlaying?: boolean;
+  masterId?: string | null;
+  showLastAnswer?: boolean;
+  onSelectPlayer?: (player: RoomPlayer) => void;
   highlightPlayerId?: string | null;
   compact?: boolean;
   prominent?: boolean;
@@ -13,8 +14,9 @@ interface PlayerQueueListProps {
 
 export function PlayerQueueList({
   players,
-  phase,
-  masterId,
+  isPlaying = false,
+  masterId = null,
+  showLastAnswer = false,
   onSelectPlayer,
   highlightPlayerId = null,
   compact = false,
@@ -39,15 +41,12 @@ export function PlayerQueueList({
   return (
     <ul className={listClass}>
       {players.map((player) => {
-        const isMaster = phase !== GamePhase.LOBBY && player.id === masterId;
-        const isMasterChoosing = phase === GamePhase.MASTER_CHOOSING && isMaster;
+        const isMaster = isPlaying && player.id === masterId;
+        const isMasterChoosing = isPlaying && player.status === 'master_choosing';
+        const showConfirmed = isPlaying && player.status === 'confirmed';
+        const showWaiting = isPlaying && player.status === 'waiting';
         const isSelf = highlightPlayerId !== null && player.id === highlightPlayerId;
-        const showConfirmed =
-          (phase === GamePhase.PLAYERS_ANSWERING && (isMaster || player.hasSubmitted)) ||
-          (phase === GamePhase.REVEAL_ANSWER && (isMaster || player.hasSubmitted));
-        const showWaiting =
-          phase === GamePhase.PLAYERS_ANSWERING && !isMaster && !player.hasSubmitted;
-        const showScoreDelta = phase === GamePhase.SCORE_DISTRIBUTION && player.lastRoundPoints > 0;
+        const showScoreDelta = isPlaying && player.lastRoundPoints > 0;
 
         let cardClass = interactive
           ? 'border-slate-700/80 bg-slate-900/85 hover:border-slate-500 hover:bg-slate-800/90'
@@ -55,7 +54,7 @@ export function PlayerQueueList({
 
         if (isMasterChoosing) {
           cardClass = 'animate-master-highlight border-amber-400';
-        } else if (showConfirmed && phase === GamePhase.PLAYERS_ANSWERING) {
+        } else if (showConfirmed) {
           cardClass = interactive
             ? 'border-emerald-500/70 bg-emerald-950/35 hover:border-emerald-400'
             : 'border-emerald-500/70 bg-emerald-950/35';
@@ -81,9 +80,7 @@ export function PlayerQueueList({
           ? 'text-xl font-bold sm:text-2xl'
           : 'text-base font-semibold';
 
-        const pillSizeClass = prominent
-          ? 'px-3 py-1 text-sm'
-          : 'px-2 py-0.5 text-xs';
+        const pillSizeClass = prominent ? 'px-3 py-1 text-sm' : 'px-2 py-0.5 text-xs';
 
         const scoreSizeClass = prominent
           ? 'text-4xl font-black sm:text-5xl'
@@ -100,9 +97,7 @@ export function PlayerQueueList({
 
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className={`truncate text-white ${nameSizeClass}`}>
-                    {player.name}
-                  </span>
+                  <span className={`truncate text-white ${nameSizeClass}`}>{player.name}</span>
                   {isSelf && (
                     <span className="shrink-0 rounded-full bg-indigo-500/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
                       Você
@@ -154,11 +149,11 @@ export function PlayerQueueList({
                       className={`inline-flex items-center gap-1.5 rounded-full bg-slate-800 font-medium text-slate-300 ${pillSizeClass}`}
                     >
                       <Clock className={prominent ? 'h-4 w-4' : 'h-3 w-3'} />
-                      Respondendo...
+                      Aguardando...
                     </span>
                   )}
 
-                  {phase === GamePhase.LOBBY && (
+                  {!isPlaying && (
                     <span
                       className={`text-xs font-medium ${
                         player.connected ? 'text-emerald-400' : 'text-rose-400'
@@ -168,7 +163,7 @@ export function PlayerQueueList({
                     </span>
                   )}
 
-                  {phase === GamePhase.SCORE_DISTRIBUTION && !isMaster && (
+                  {showLastAnswer && !isMaster && (
                     <span
                       className={`truncate text-slate-200 ${prominent ? 'text-sm' : 'text-xs'}`}
                     >
@@ -176,7 +171,7 @@ export function PlayerQueueList({
                     </span>
                   )}
 
-                  {phase === GamePhase.SCORE_DISTRIBUTION && isMaster && (
+                  {showLastAnswer && isMaster && (
                     <span
                       className={`font-medium text-amber-300 ${prominent ? 'text-sm' : 'text-xs'}`}
                     >

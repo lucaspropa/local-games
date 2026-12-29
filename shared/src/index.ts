@@ -1,13 +1,90 @@
-export const GamePhase = {
-  LOBBY: 'LOBBY',
+export const GameModeId = {
+  MASTER: 'MASTER',
+  STOP: 'STOP',
+  WHO_AM_I: 'WHO_AM_I',
+  MOST_LIKELY: 'MOST_LIKELY',
+  NEVER_HAVE_I_EVER: 'NEVER_HAVE_I_EVER',
+  IMPOSTOR: 'IMPOSTOR',
+  WAVELENGTH: 'WAVELENGTH',
+} as const;
+
+export type GameModeId = (typeof GameModeId)[keyof typeof GameModeId];
+
+export interface GameModeInfo {
+  id: GameModeId;
+  name: string;
+  shortDescription: string;
+  minPlayers: number;
+}
+
+export const GAME_MODES: readonly GameModeInfo[] = [
+  {
+    id: GameModeId.MASTER,
+    name: 'Mestre',
+    shortDescription: 'Perguntas orais com resposta secreta em A/B/C/D ou texto livre.',
+    minPlayers: 2,
+  },
+  {
+    id: GameModeId.STOP,
+    name: 'STOP',
+    shortDescription: 'Categorias com letra sorteada e auditoria por votação.',
+    minPlayers: 2,
+  },
+  {
+    id: GameModeId.WHO_AM_I,
+    name: 'Quem Sou Eu?',
+    shortDescription: 'Identidades secretas com aprovação por pares e olho toggle.',
+    minPlayers: 3,
+  },
+  {
+    id: GameModeId.MOST_LIKELY,
+    name: 'Mais Provável',
+    shortDescription: 'Vote em quem combinaria mais com cada situação.',
+    minPlayers: 2,
+  },
+  {
+    id: GameModeId.NEVER_HAVE_I_EVER,
+    name: 'Eu Nunca',
+    shortDescription: 'Frases anônimas com votação Eu já / Eu nunca.',
+    minPlayers: 2,
+  },
+  {
+    id: GameModeId.IMPOSTOR,
+    name: 'Impostor',
+    shortDescription: 'Dicas em voz alta, votação e chance final do Impostor.',
+    minPlayers: 3,
+  },
+  {
+    id: GameModeId.WAVELENGTH,
+    name: 'Sintonia',
+    shortDescription: 'Escala de 0 a 100 com dicas e palpites por slider.',
+    minPlayers: 2,
+  },
+] as const;
+
+export type RoomPlayerStatus = 'idle' | 'master_choosing' | 'confirmed' | 'waiting';
+
+export interface RoomPlayer {
+  id: string;
+  name: string;
+  score: number;
+  connected: boolean;
+  orderIndex: number;
+  status: RoomPlayerStatus;
+  lastRoundPoints: number;
+  lastAnswer: string | null;
+}
+
+// ---------- MASTER ----------
+
+export const MasterPhase = {
   MASTER_CHOOSING: 'MASTER_CHOOSING',
   PLAYERS_ANSWERING: 'PLAYERS_ANSWERING',
   REVEAL_ANSWER: 'REVEAL_ANSWER',
   SCORE_DISTRIBUTION: 'SCORE_DISTRIBUTION',
-  GAME_OVER: 'GAME_OVER',
 } as const;
 
-export type GamePhase = (typeof GamePhase)[keyof typeof GamePhase];
+export type MasterPhase = (typeof MasterPhase)[keyof typeof MasterPhase];
 
 export const AnswerMode = {
   MULTIPLE_CHOICE: 'MULTIPLE_CHOICE',
@@ -33,18 +110,9 @@ export const DEFAULT_MASTER_CONFIG: MasterConfig = {
   earlyEndDelaySec: 5,
 };
 
-export interface PlayerPublicState {
-  id: string;
-  name: string;
-  score: number;
-  connected: boolean;
-  orderIndex: number;
-  hasSubmitted: boolean;
-  lastRoundPoints: number;
-  lastAnswer: string | null;
-}
-
-export interface RoundPublicState {
+export interface MasterModeState {
+  mode: typeof GameModeId.MASTER;
+  phase: MasterPhase;
   roundNumber: number;
   masterId: string | null;
   answerMode: AnswerMode | null;
@@ -52,15 +120,27 @@ export interface RoundPublicState {
   revealedAnswer: string | null;
   winnersOfRound: string[];
   phaseEndsAt: number | null;
+  answersByPlayer: Record<string, string | null>;
 }
 
-export interface GameState {
-  phase: GamePhase;
-  config: MasterConfig;
-  players: PlayerPublicState[];
-  round: RoundPublicState;
+// ---------- UNIONS ----------
+
+export type AnyModeConfig = MasterConfig;
+
+export type AnyModeState = MasterModeState;
+
+export interface RoomState {
+  selectedMode: GameModeId;
+  availableModes: GameModeId[];
+  isPlaying: boolean;
+  isGameOver: boolean;
+  players: RoomPlayer[];
   winnerIds: string[];
+  modeConfig: AnyModeConfig;
+  modeState: AnyModeState | null;
 }
+
+// ---------- INFRA / CONTRACTS ----------
 
 export interface NetworkInfo {
   ip: string;
@@ -79,13 +159,28 @@ export interface PlayerJoinResult extends ActionResult {
   name?: string;
 }
 
+export interface ModeActionPayload {
+  playerId: string;
+  type: string;
+  payload?: unknown;
+}
+
+export interface HostModeActionPayload {
+  type: string;
+  payload?: unknown;
+}
+
 export interface ClientToServerEvents {
   'host:join': (
     payload: { pin: string },
     ack?: (res: ActionResult) => void,
   ) => void;
+  'host:select_mode': (
+    payload: { mode: GameModeId },
+    ack?: (res: ActionResult) => void,
+  ) => void;
   'host:update_config': (
-    config: Partial<MasterConfig>,
+    config: Record<string, unknown>,
     ack?: (res: ActionResult) => void,
   ) => void;
   'host:start_game': (ack?: (res: ActionResult) => void) => void;
@@ -95,6 +190,10 @@ export interface ClientToServerEvents {
   ) => void;
   'host:restart_game': (ack?: (res: ActionResult) => void) => void;
   'host:return_to_lobby': (ack?: (res: ActionResult) => void) => void;
+  'host:mode_action': (
+    payload: HostModeActionPayload,
+    ack?: (res: ActionResult) => void,
+  ) => void;
   'player:join': (
     payload: { playerId: string; name: string },
     ack?: (res: PlayerJoinResult) => void,
@@ -103,22 +202,14 @@ export interface ClientToServerEvents {
     payload: { playerId: string },
     ack?: (res: PlayerJoinResult) => void,
   ) => void;
-  'master:submit_answer': (
-    payload: { playerId: string; mode: AnswerMode; answer: string },
-    ack?: (res: ActionResult) => void,
-  ) => void;
-  'master:end_round_early': (
-    payload: { playerId: string },
-    ack?: (res: ActionResult) => void,
-  ) => void;
-  'player:submit_answer': (
-    payload: { playerId: string; answer: string },
+  'mode:action': (
+    payload: ModeActionPayload,
     ack?: (res: ActionResult) => void,
   ) => void;
 }
 
 export interface ServerToClientEvents {
-  'game:state': (state: GameState) => void;
+  'room:state': (state: RoomState) => void;
   'player:kicked': (payload: { playerId: string; reason: string }) => void;
   'player:session': (payload: { playerId: string; name: string }) => void;
   'game:error': (payload: { message: string }) => void;

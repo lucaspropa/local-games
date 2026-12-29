@@ -8,8 +8,10 @@ import type {
   ClientToServerEvents,
   ServerToClientEvents,
 } from '@local-games/shared';
-import { GameEngine } from './gameEngine.js';
+import { MasterModeEngine } from './modes/master.js';
+import type { ModeRuntimeDeps } from './modes/types.js';
 import { detectLocalNetwork } from './network.js';
+import { RoomManager } from './roomManager.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST_PIN = (process.env.HOST_PIN ?? '1701').trim();
@@ -60,7 +62,27 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
 });
 
 const playerSockets = new Map<string, Set<string>>();
+const socketToPlayerId = new Map<string, string>();
 const authorizedHostSockets = new Set<string>();
+
+function trackPlayerSocket(playerId: string, socketId: string): void {
+  let sockets = playerSockets.get(playerId);
+  if (!sockets) {
+    sockets = new Set<string>();
+    playerSockets.set(playerId, sockets);
+  }
+  sockets.add(socketId);
+  socketToPlayerId.set(socketId, playerId);
+}
+
+function untrackSocket(socketId: string): void {
+  socketToPlayerId.delete(socketId);
+  for (const [playerId, sockets] of playerSockets.entries()) {
+    if (sockets.delete(socketId) && sockets.size === 0) {
+      playerSockets.delete(playerId);
+    }
+  }
+}
 
 function requireAuthorizedHost(
   socketId: string,
@@ -73,31 +95,37 @@ function requireAuthorizedHost(
   return false;
 }
 
-function trackPlayerSocket(playerId: string, socketId: string): void {
-  let sockets = playerSockets.get(playerId);
-  if (!sockets) {
-    sockets = new Set<string>();
-    playerSockets.set(playerId, sockets);
+const runtimeDeps: ModeRuntimeDeps = {
+  random: Math.random,
+  now: Date.now,
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (handle) => clearTimeout(handle),
+};
+
+function emitRoomStateToSocket(socketId: string): void {
+  const socket = io.sockets.sockets.get(socketId);
+  if (!socket) return;
+
+  const playerId = socketToPlayerId.get(socketId);
+  if (playerId) {
+    socket.emit('room:state', roomManager.getRoomStateForPlayer(playerId));
+  } else if (authorizedHostSockets.has(socketId)) {
+    socket.emit('room:state', roomManager.getRoomStateForHost());
   }
-  sockets.add(socketId);
 }
 
-function untrackSocket(socketId: string): void {
-  for (const [playerId, sockets] of playerSockets.entries()) {
-    if (sockets.delete(socketId) && sockets.size === 0) {
-      playerSockets.delete(playerId);
+const roomManager = new RoomManager({
+  engines: [new MasterModeEngine(runtimeDeps)],
+  onStateChange: () => {
+    for (const socketId of io.sockets.sockets.keys()) {
+      emitRoomStateToSocket(socketId);
     }
-  }
-}
-
-const engine = new GameEngine({
-  onStateChange: (state) => {
-    io.emit('game:state', state);
   },
   onPlayerKicked: (playerId, reason) => {
     const sockets = playerSockets.get(playerId);
     if (!sockets) return;
     for (const socketId of sockets) {
+      socketToPlayerId.delete(socketId);
       const target = io.sockets.sockets.get(socketId);
       if (target) {
         target.emit('player:kicked', { playerId, reason });
@@ -122,89 +150,89 @@ io.on('connection', (socket) => {
     }
     authorizedHostSockets.add(socket.id);
     void socket.join('hosts');
-    socket.emit('game:state', engine.getPublicState());
+    emitRoomStateToSocket(socket.id);
     ack?.({ ok: true });
+  });
+
+  socket.on('host:select_mode', (payload, ack) => {
+    if (!requireAuthorizedHost(socket.id, ack)) return;
+    ack?.(roomManager.selectMode(payload.mode));
   });
 
   socket.on('host:update_config', (config, ack) => {
     if (!requireAuthorizedHost(socket.id, ack)) return;
-    const res = engine.updateConfig(config);
-    ack?.(res);
+    ack?.(roomManager.updateConfig(config));
   });
 
   socket.on('host:start_game', (ack) => {
     if (!requireAuthorizedHost(socket.id, ack)) return;
-    const res = engine.startGame();
-    ack?.(res);
+    ack?.(roomManager.startGame());
   });
 
   socket.on('host:kick_player', (payload, ack) => {
     if (!requireAuthorizedHost(socket.id, ack)) return;
-    const res = engine.kickPlayer(payload.playerId);
-    ack?.(res);
+    ack?.(roomManager.kickPlayer(payload.playerId));
   });
 
   socket.on('host:restart_game', (ack) => {
     if (!requireAuthorizedHost(socket.id, ack)) return;
-    const res = engine.restartGame();
-    ack?.(res);
+    ack?.(roomManager.restartGame());
   });
 
   socket.on('host:return_to_lobby', (ack) => {
     if (!requireAuthorizedHost(socket.id, ack)) return;
-    const res = engine.returnToLobby();
-    ack?.(res);
+    ack?.(roomManager.returnToLobby());
+  });
+
+  socket.on('host:mode_action', (payload, ack) => {
+    if (!requireAuthorizedHost(socket.id, ack)) return;
+    ack?.(roomManager.handleHostModeAction({ type: payload.type, payload: payload.payload }));
   });
 
   socket.on('player:join', (payload, ack) => {
-    const res = engine.joinPlayer(payload.playerId, payload.name, socket.id);
+    const res = roomManager.joinPlayer(payload.playerId, payload.name, socket.id);
     if (res.ok && res.playerId && res.name) {
       trackPlayerSocket(res.playerId, socket.id);
       socket.emit('player:session', { playerId: res.playerId, name: res.name });
-      socket.emit('game:state', engine.getPublicState());
+      socket.emit('room:state', roomManager.getRoomStateForPlayer(res.playerId));
     }
     ack?.(res);
   });
 
   socket.on('player:reconnect', (payload, ack) => {
-    const res = engine.reconnectPlayer(payload.playerId, socket.id);
+    const res = roomManager.reconnectPlayer(payload.playerId, socket.id);
     if (res.ok && res.playerId && res.name) {
       trackPlayerSocket(res.playerId, socket.id);
       socket.emit('player:session', { playerId: res.playerId, name: res.name });
-      socket.emit('game:state', engine.getPublicState());
+      socket.emit('room:state', roomManager.getRoomStateForPlayer(res.playerId));
     }
     ack?.(res);
   });
 
-  socket.on('master:submit_answer', (payload, ack) => {
-    const res = engine.submitMasterAnswer(payload.playerId, payload.mode, payload.answer);
-    ack?.(res);
-  });
-
-  socket.on('master:end_round_early', (payload, ack) => {
-    const res = engine.endRoundEarly(payload.playerId);
-    ack?.(res);
-  });
-
-  socket.on('player:submit_answer', (payload, ack) => {
-    const res = engine.submitPlayerAnswer(payload.playerId, payload.answer);
-    ack?.(res);
+  socket.on('mode:action', (payload, ack) => {
+    const boundPlayerId = socketToPlayerId.get(socket.id) ?? payload.playerId;
+    ack?.(
+      roomManager.handleModeAction(boundPlayerId, {
+        type: payload.type,
+        payload: payload.payload,
+      }),
+    );
   });
 
   socket.on('disconnect', () => {
     authorizedHostSockets.delete(socket.id);
     untrackSocket(socket.id);
-    engine.disconnectSocket(socket.id);
+    roomManager.disconnectSocket(socket.id);
   });
 });
 
 process.on('SIGINT', () => {
-  engine.dispose();
+  roomManager.dispose();
   httpServer.close(() => process.exit(0));
 });
 
 process.on('SIGTERM', () => {
-  engine.dispose();
+  roomManager.dispose();
   httpServer.close(() => process.exit(0));
 });
 

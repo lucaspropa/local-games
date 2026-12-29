@@ -1,9 +1,9 @@
 import { AlertTriangle, ArrowLeft, UserX, X } from 'lucide-react';
 import { useState } from 'react';
-import type { PlayerPublicState } from '@local-games/shared';
+import type { RoomPlayer } from '@local-games/shared';
 
 interface KickDialogProps {
-  player: PlayerPublicState | null;
+  player: RoomPlayer | null;
   onClose: () => void;
   onConfirmKick: (playerId: string) => void;
 }
