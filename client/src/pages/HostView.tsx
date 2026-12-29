@@ -24,6 +24,7 @@ import {
   type MasterConfig,
   type MostLikelyConfig,
   type NetworkInfo,
+  type NeverHaveIEverConfig,
   type RoomPlayer,
   type RoomState,
   type StopConfig,
@@ -38,6 +39,7 @@ import { clearStoredHostPin, readStoredHostPin } from '../lib/hostAuth.ts';
 import { createGameSocket, type GameSocket } from '../lib/socket.ts';
 import { MasterHostView } from '../modes/master/MasterHostView.tsx';
 import { MostLikelyHostView } from '../modes/mostLikely/MostLikelyHostView.tsx';
+import { NeverHaveIEverHostView } from '../modes/neverHaveIEver/NeverHaveIEverHostView.tsx';
 import { StopHostView } from '../modes/stop/StopHostView.tsx';
 import { WhoAmIHostView } from '../modes/whoAmI/WhoAmIHostView.tsx';
 
@@ -586,6 +588,16 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
             <MostLikelyHostView
               players={roomState.players}
               config={roomState.modeConfig as MostLikelyConfig}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+              onHostAction={handleHostModeAction}
+            />
+          )}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.NEVER_HAVE_I_EVER && (
+            <NeverHaveIEverHostView
+              players={roomState.players}
+              config={roomState.modeConfig as NeverHaveIEverConfig}
               modeState={modeState}
               onSelectPlayer={setSelectedPlayer}
               onHostAction={handleHostModeAction}

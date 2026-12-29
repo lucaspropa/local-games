@@ -10,6 +10,7 @@ import type {
 } from '@local-games/shared';
 import { MasterModeEngine } from './modes/master.js';
 import { MostLikelyModeEngine } from './modes/mostLikely.js';
+import { NeverHaveIEverModeEngine } from './modes/neverHaveIEver.js';
 import { StopModeEngine } from './modes/stop.js';
 import { WhoAmIModeEngine } from './modes/whoAmI.js';
 import type { ModeRuntimeDeps } from './modes/types.js';
@@ -123,6 +124,7 @@ const roomManager = new RoomManager({
     new StopModeEngine(runtimeDeps),
     new WhoAmIModeEngine(runtimeDeps),
     new MostLikelyModeEngine(runtimeDeps),
+    new NeverHaveIEverModeEngine(runtimeDeps),
   ],
   onStateChange: () => {
     for (const socketId of io.sockets.sockets.keys()) {

@@ -320,15 +320,62 @@ export interface MostLikelyModeState {
   phaseEndsAt: number | null;
 }
 
+// ---------- NEVER_HAVE_I_EVER ----------
+
+export const NeverHaveIEverPhase = {
+  WRITING: 'WRITING',
+  ANSWERING: 'ANSWERING',
+  REVEAL: 'REVEAL',
+} as const;
+
+export type NeverHaveIEverPhase =
+  (typeof NeverHaveIEverPhase)[keyof typeof NeverHaveIEverPhase];
+
+export interface NeverHaveIEverConfig {
+  totalCycles: number;
+  revealDurationSec: number;
+  showResponders: boolean;
+}
+
+export const DEFAULT_NEVER_HAVE_I_EVER_CONFIG: NeverHaveIEverConfig = {
+  totalCycles: 2,
+  revealDurationSec: 5,
+  showResponders: true,
+};
+
+export interface NeverHaveIEverModeState {
+  mode: typeof GameModeId.NEVER_HAVE_I_EVER;
+  phase: NeverHaveIEverPhase;
+  cycleNumber: number;
+  totalCycles: number;
+  statementIndex: number;
+  totalStatementsInCycle: number;
+  currentStatement: string;
+  suggestion: string | null;
+  mySubmittedStatement: boolean;
+  myAnswer: boolean | null;
+  haveDoneCount: number;
+  haveDonePlayerNames: string[];
+  haveDonePlayerIds: string[];
+  showResponders: boolean;
+  phaseEndsAt: number | null;
+}
+
 // ---------- UNIONS ----------
 
-export type AnyModeConfig = MasterConfig | StopConfig | WhoAmIConfig | MostLikelyConfig;
+export type AnyModeConfig =
+  | MasterConfig
+  | StopConfig
+  | WhoAmIConfig
+  | MostLikelyConfig
+  | NeverHaveIEverConfig;
 
 export type AnyModeState =
   | MasterModeState
   | StopModeState
   | WhoAmIModeState
-  | MostLikelyModeState;
+  | MostLikelyModeState
+  | NeverHaveIEverModeState;
 
 export interface RoomState {
   selectedMode: GameModeId;

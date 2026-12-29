@@ -3,11 +3,13 @@ import {
   type AnyModeConfig,
   type MasterConfig,
   type MostLikelyConfig,
+  type NeverHaveIEverConfig,
   type StopConfig,
   type WhoAmIConfig,
 } from '@local-games/shared';
 import { MasterConfigPanel } from '../modes/master/MasterConfigPanel.tsx';
 import { MostLikelyConfigPanel } from '../modes/mostLikely/MostLikelyConfigPanel.tsx';
+import { NeverHaveIEverConfigPanel } from '../modes/neverHaveIEver/NeverHaveIEverConfigPanel.tsx';
 import { StopConfigPanel } from '../modes/stop/StopConfigPanel.tsx';
 import { WhoAmIConfigPanel } from '../modes/whoAmI/WhoAmIConfigPanel.tsx';
 
@@ -48,6 +50,13 @@ export function ModeConfigPanel({
       return (
         <MostLikelyConfigPanel
           config={modeConfig as MostLikelyConfig}
+          onUpdateConfig={(patch) => onUpdateConfig(patch)}
+        />
+      );
+    case GameModeId.NEVER_HAVE_I_EVER:
+      return (
+        <NeverHaveIEverConfigPanel
+          config={modeConfig as NeverHaveIEverConfig}
           onUpdateConfig={(patch) => onUpdateConfig(patch)}
         />
       );
