@@ -5,7 +5,6 @@ import cors from 'cors';
 import express from 'express';
 import { Server } from 'socket.io';
 import type {
-  ActionResult,
   ClientToServerEvents,
   ServerToClientEvents,
 } from '@local-games/shared';
@@ -19,6 +18,7 @@ import { WhoAmIModeEngine } from './modes/whoAmI.js';
 import type { ModeRuntimeDeps } from './modes/types.js';
 import { detectLocalNetwork } from './network.js';
 import { RoomManager } from './roomManager.js';
+import { createSocketBridge } from './socketHandlers.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST_PIN = (process.env.HOST_PIN ?? '1701').trim();
@@ -73,40 +73,6 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
   },
 });
 
-const playerSockets = new Map<string, Set<string>>();
-const socketToPlayerId = new Map<string, string>();
-const authorizedHostSockets = new Set<string>();
-
-function trackPlayerSocket(playerId: string, socketId: string): void {
-  let sockets = playerSockets.get(playerId);
-  if (!sockets) {
-    sockets = new Set<string>();
-    playerSockets.set(playerId, sockets);
-  }
-  sockets.add(socketId);
-  socketToPlayerId.set(socketId, playerId);
-}
-
-function untrackSocket(socketId: string): void {
-  socketToPlayerId.delete(socketId);
-  for (const [playerId, sockets] of playerSockets.entries()) {
-    if (sockets.delete(socketId) && sockets.size === 0) {
-      playerSockets.delete(playerId);
-    }
-  }
-}
-
-function requireAuthorizedHost(
-  socketId: string,
-  ack?: (res: ActionResult) => void,
-): boolean {
-  if (authorizedHostSockets.has(socketId)) {
-    return true;
-  }
-  ack?.({ ok: false, error: 'Sessão do Host não autorizada.' });
-  return false;
-}
-
 const runtimeDeps: ModeRuntimeDeps = {
   random: Math.random,
   now: Date.now,
@@ -114,17 +80,7 @@ const runtimeDeps: ModeRuntimeDeps = {
   clearTimer: (handle) => clearTimeout(handle),
 };
 
-function emitRoomStateToSocket(socketId: string): void {
-  const socket = io.sockets.sockets.get(socketId);
-  if (!socket) return;
-
-  const playerId = socketToPlayerId.get(socketId);
-  if (playerId) {
-    socket.emit('room:state', roomManager.getRoomStateForPlayer(playerId));
-  } else if (authorizedHostSockets.has(socketId)) {
-    socket.emit('room:state', roomManager.getRoomStateForHost());
-  }
-}
+const socketBridge = createSocketBridge(io, HOST_PIN);
 
 const roomManager = new RoomManager({
   engines: [
@@ -137,114 +93,14 @@ const roomManager = new RoomManager({
     new WavelengthModeEngine(runtimeDeps),
   ],
   onStateChange: () => {
-    for (const socketId of io.sockets.sockets.keys()) {
-      emitRoomStateToSocket(socketId);
-    }
+    socketBridge.broadcastState();
   },
   onPlayerKicked: (playerId, reason) => {
-    const sockets = playerSockets.get(playerId);
-    if (!sockets) return;
-    for (const socketId of sockets) {
-      socketToPlayerId.delete(socketId);
-      const target = io.sockets.sockets.get(socketId);
-      if (target) {
-        target.emit('player:kicked', { playerId, reason });
-        if (!authorizedHostSockets.has(socketId)) {
-          setTimeout(() => {
-            target.disconnect(true);
-          }, 50);
-        }
-      }
-    }
-    playerSockets.delete(playerId);
+    socketBridge.notifyPlayerKicked(playerId, reason);
   },
 });
 
-io.on('connection', (socket) => {
-  socket.on('host:join', (payload, ack) => {
-    const rawPin = typeof payload?.pin === 'string' ? payload.pin.trim() : '';
-    if (rawPin.length === 0 || rawPin !== HOST_PIN) {
-      authorizedHostSockets.delete(socket.id);
-      ack?.({ ok: false, error: 'PIN incorreto.' });
-      return;
-    }
-    authorizedHostSockets.add(socket.id);
-    void socket.join('hosts');
-    emitRoomStateToSocket(socket.id);
-    ack?.({ ok: true });
-  });
-
-  socket.on('host:select_mode', (payload, ack) => {
-    if (!requireAuthorizedHost(socket.id, ack)) return;
-    ack?.(roomManager.selectMode(payload.mode));
-  });
-
-  socket.on('host:update_config', (config, ack) => {
-    if (!requireAuthorizedHost(socket.id, ack)) return;
-    ack?.(roomManager.updateConfig(config));
-  });
-
-  socket.on('host:start_game', (ack) => {
-    if (!requireAuthorizedHost(socket.id, ack)) return;
-    ack?.(roomManager.startGame());
-  });
-
-  socket.on('host:kick_player', (payload, ack) => {
-    if (!requireAuthorizedHost(socket.id, ack)) return;
-    ack?.(roomManager.kickPlayer(payload.playerId));
-  });
-
-  socket.on('host:restart_game', (ack) => {
-    if (!requireAuthorizedHost(socket.id, ack)) return;
-    ack?.(roomManager.restartGame());
-  });
-
-  socket.on('host:return_to_lobby', (ack) => {
-    if (!requireAuthorizedHost(socket.id, ack)) return;
-    ack?.(roomManager.returnToLobby());
-  });
-
-  socket.on('host:mode_action', (payload, ack) => {
-    if (!requireAuthorizedHost(socket.id, ack)) return;
-    ack?.(roomManager.handleHostModeAction({ type: payload.type, payload: payload.payload }));
-  });
-
-  socket.on('player:join', (payload, ack) => {
-    const res = roomManager.joinPlayer(payload.playerId, payload.name, socket.id);
-    if (res.ok && res.playerId && res.name) {
-      trackPlayerSocket(res.playerId, socket.id);
-      socket.emit('player:session', { playerId: res.playerId, name: res.name });
-      socket.emit('room:state', roomManager.getRoomStateForPlayer(res.playerId));
-    }
-    ack?.(res);
-  });
-
-  socket.on('player:reconnect', (payload, ack) => {
-    const res = roomManager.reconnectPlayer(payload.playerId, socket.id);
-    if (res.ok && res.playerId && res.name) {
-      trackPlayerSocket(res.playerId, socket.id);
-      socket.emit('player:session', { playerId: res.playerId, name: res.name });
-      socket.emit('room:state', roomManager.getRoomStateForPlayer(res.playerId));
-    }
-    ack?.(res);
-  });
-
-  socket.on('mode:action', (payload, ack) => {
-    const boundPlayerId = socketToPlayerId.get(socket.id) ?? payload.playerId;
-    ack?.(
-      roomManager.handleModeAction(boundPlayerId, {
-        type: payload.type,
-        payload: payload.payload,
-      }),
-    );
-  });
-
-  socket.on('disconnect', () => {
-    authorizedHostSockets.delete(socket.id);
-    untrackSocket(socket.id);
-    roomManager.disconnectSocket(socket.id);
-  });
-});
+socketBridge.attachRoomManager(roomManager);
 
 process.on('SIGINT', () => {
   roomManager.dispose();
