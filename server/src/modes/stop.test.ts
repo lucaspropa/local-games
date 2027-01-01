@@ -51,6 +51,10 @@ describe('StopModeEngine', () => {
       seen.add(letter);
 
       h.room.handleModeAction('p1', { type: 'CALL_STOP' });
+      assert.equal(h.getHostState().phase, StopPhase.COLLECTING);
+      h.clock.advance(1_500);
+      assert.equal(h.getHostState().phase, StopPhase.AUDITING);
+
       h.room.handleHostModeAction({ type: 'HOST_ADVANCE_AUDIT' });
       h.room.handleHostModeAction({ type: 'HOST_ADVANCE_AUDIT' });
       if (round < 5) {
@@ -59,63 +63,218 @@ describe('StopModeEngine', () => {
     }
   });
 
-  it('preserves all synced drafts on both manual STOP and automatic round timer end', () => {
-    const h1 = createStopHarness(0);
-    h1.room.updateConfig({
+  it('interrupts others on manual STOP, flushes partial drafts, and scores them', () => {
+    const h = createStopHarness(0);
+    h.room.updateConfig({
       categories: ['Nome', 'Animal'],
       minStopDelaySec: 10,
       roundDurationSec: 30,
+      totalRounds: 1,
     });
-    h1.room.startGame();
+    h.room.startGame();
 
-    h1.room.handleModeAction('p1', {
+    h.room.handleModeAction('p1', {
       type: 'SYNC_DRAFT',
       payload: { answers: { Nome: 'Ana', Animal: '' } },
     });
-    h1.room.handleModeAction('p2', {
+    h.room.handleModeAction('p3', {
       type: 'SYNC_DRAFT',
-      payload: { answers: { Nome: 'André', Animal: 'Anta' } },
+      payload: { answers: { Nome: 'Arthur', Animal: '' } },
     });
 
     // Drafts remain private during WRITING
-    assert.deepEqual(h1.getPlayerState('p3').myDraft, {});
-    assert.deepEqual(h1.getHostState().myDraft, {});
-    assert.equal(h1.getPlayerState('p1').myDraft.Nome, 'Ana');
+    assert.deepEqual(h.getPlayerState('p2').myDraft, {});
+    assert.deepEqual(h.getHostState().myDraft, {});
+    assert.equal(h.getPlayerState('p1').myDraft.Nome, 'Ana');
 
     // Manual STOP blocked before minStopDelaySec if incomplete
-    assert.equal(h1.room.handleModeAction('p1', { type: 'CALL_STOP' }).ok, false);
+    assert.equal(h.room.handleModeAction('p1', { type: 'CALL_STOP' }).ok, false);
 
-    // p2 fills everything -> calls STOP -> p1's synced draft is preserved!
+    // p2 fills everything -> calls STOP -> enters COLLECTING
     assert.equal(
-      h1.room.handleModeAction('p2', {
+      h.room.handleModeAction('p2', {
         type: 'CALL_STOP',
         payload: { answers: { Nome: 'André', Animal: 'Anta' } },
       }).ok,
       true,
     );
+    assert.equal(h.getHostState().phase, StopPhase.COLLECTING);
+    assert.equal(h.getHostState().stoppedByPlayerId, 'p2');
+    assert.deepEqual(h.getHostState().auditEntries, []);
+
+    // p1 flushes unsynced latest partial edit, p3 sends {} preserving prior SYNC_DRAFT
+    assert.equal(
+      h.room.handleModeAction('p1', {
+        type: 'FINALIZE_DRAFT',
+        payload: { answers: { Nome: 'Ana Beatriz', Animal: '' } },
+      }).ok,
+      true,
+    );
+    assert.equal(h.getHostState().phase, StopPhase.COLLECTING);
+    assert.equal(
+      h.room.handleModeAction('p3', {
+        type: 'FINALIZE_DRAFT',
+        payload: {},
+      }).ok,
+      true,
+    );
+
+    // Advances immediately once everyone finalized
+    assert.equal(h.getHostState().phase, StopPhase.AUDITING);
+    assert.deepEqual(
+      h.getHostState().auditEntries.map((e) => e.answer),
+      ['Ana Beatriz', 'André', 'Arthur'],
+    );
+
+    h.room.handleHostModeAction({ type: 'HOST_ADVANCE_AUDIT' });
+    assert.deepEqual(
+      h.getHostState().auditEntries.map((e) => e.answer),
+      ['Anta'],
+    );
+    h.room.handleHostModeAction({ type: 'HOST_ADVANCE_AUDIT' });
+
+    assert.equal(h.getHostState().phase, StopPhase.ROUND_SUMMARY);
+    const players = h.room.getRoomStateForHost().players;
+    assert.equal(players.find((p) => p.id === 'p1')?.score, 10);
+    assert.equal(players.find((p) => p.id === 'p2')?.score, 20);
+    assert.equal(players.find((p) => p.id === 'p3')?.score, 10);
+  });
+
+  it('registers flushed and synced partial answers on automatic round timer end', () => {
+    const h = createStopHarness(0);
+    h.room.updateConfig({
+      categories: ['Nome', 'Animal'],
+      roundDurationSec: 20,
+      totalRounds: 1,
+    });
+    h.room.startGame();
+
+    h.room.handleModeAction('p1', {
+      type: 'SYNC_DRAFT',
+      payload: { answers: { Nome: 'Al', Animal: '' } },
+    });
+    h.room.handleModeAction('p2', {
+      type: 'SYNC_DRAFT',
+      payload: { answers: { Nome: 'Amanda', Animal: 'Anta' } },
+    });
+    h.room.handleModeAction('p3', {
+      type: 'SYNC_DRAFT',
+      payload: { answers: { Nome: 'Ar', Animal: '' } },
+    });
+
+    // Round timer ends -> COLLECTING with stoppedByPlayerId === null
+    h.clock.advance(20_000);
+    assert.equal(h.getHostState().phase, StopPhase.COLLECTING);
+    assert.equal(h.getHostState().stoppedByPlayerId, null);
+
+    // p1 and p3 finalize with unsynced characters; p2 does not respond (keeps prior SYNC_DRAFT)
+    assert.equal(
+      h.room.handleModeAction('p1', {
+        type: 'FINALIZE_DRAFT',
+        payload: { answers: { Nome: 'Alice', Animal: 'Arara' } },
+      }).ok,
+      true,
+    );
+    assert.equal(
+      h.room.handleModeAction('p3', {
+        type: 'FINALIZE_DRAFT',
+        payload: { answers: { Nome: 'Arthur', Animal: '' } },
+      }).ok,
+      true,
+    );
+    assert.equal(h.getHostState().phase, StopPhase.COLLECTING);
+
+    // Fallback timeout after 1500ms enters AUDITING with all 3 players' answers
+    h.clock.advance(1_500);
+    assert.equal(h.getHostState().phase, StopPhase.AUDITING);
+    assert.deepEqual(
+      h.getHostState().auditEntries.map((e) => e.answer),
+      ['Alice', 'Amanda', 'Arthur'],
+    );
+
+    h.room.handleHostModeAction({ type: 'HOST_ADVANCE_AUDIT' });
+    assert.deepEqual(
+      h.getHostState().auditEntries.map((e) => e.answer),
+      ['Anta', 'Arara'],
+    );
+    h.room.handleHostModeAction({ type: 'HOST_ADVANCE_AUDIT' });
+
+    const players = h.room.getRoomStateForHost().players;
+    assert.equal(players.find((p) => p.id === 'p1')?.score, 20);
+    assert.equal(players.find((p) => p.id === 'p2')?.score, 20);
+    assert.equal(players.find((p) => p.id === 'p3')?.score, 10);
+  });
+
+  it('handles HOST_END_WRITING, simultaneous CALL_STOP, in-flight SYNC_DRAFT, and kick during COLLECTING', () => {
+    // 1) HOST_END_WRITING enters COLLECTING
+    const h1 = createStopHarness(0);
+    h1.room.updateConfig({ categories: ['Nome', 'Animal'], totalRounds: 1 });
+    h1.room.startGame();
+    assert.equal(h1.room.handleHostModeAction({ type: 'HOST_END_WRITING' }).ok, true);
+    assert.equal(h1.getHostState().phase, StopPhase.COLLECTING);
+    assert.equal(h1.getHostState().stoppedByPlayerId, null);
+
+    h1.room.handleModeAction('p1', {
+      type: 'FINALIZE_DRAFT',
+      payload: { answers: { Nome: 'Ana', Animal: '' } },
+    });
+    h1.room.handleModeAction('p2', {
+      type: 'FINALIZE_DRAFT',
+      payload: { answers: { Nome: 'André', Animal: '' } },
+    });
+    // Kick last un-finalized player -> immediately enters AUDITING
+    h1.room.kickPlayer('p3');
     assert.equal(h1.getHostState().phase, StopPhase.AUDITING);
     assert.deepEqual(
       h1.getHostState().auditEntries.map((e) => e.answer),
       ['Ana', 'André'],
     );
 
-    // Automatic timer expiry preserves drafts of all players
+    // 2) Simultaneous CALL_STOP and in-flight SYNC_DRAFT during COLLECTING
     const h2 = createStopHarness(0);
-    h2.room.updateConfig({ categories: ['Nome', 'Animal'], roundDurationSec: 20 });
+    h2.room.updateConfig({ categories: ['Nome', 'Animal'], minStopDelaySec: 0 });
     h2.room.startGame();
-    h2.room.handleModeAction('p1', {
-      type: 'SYNC_DRAFT',
-      payload: { answers: { Nome: 'Alice', Animal: 'Arara' } },
-    });
-    h2.room.handleModeAction('p3', {
-      type: 'SYNC_DRAFT',
-      payload: { answers: { Nome: 'Arthur', Animal: 'Abelha' } },
-    });
-    h2.clock.advance(20_000);
+
+    assert.equal(
+      h2.room.handleModeAction('p1', {
+        type: 'CALL_STOP',
+        payload: { answers: { Nome: 'Alice', Animal: 'Anta' } },
+      }).ok,
+      true,
+    );
+    assert.equal(h2.getHostState().phase, StopPhase.COLLECTING);
+    assert.equal(h2.getHostState().stoppedByPlayerId, 'p1');
+
+    // p2 sends simultaneous CALL_STOP -> delegated to finalizeDraft, preserves p1 as caller
+    assert.equal(
+      h2.room.handleModeAction('p2', {
+        type: 'CALL_STOP',
+        payload: { answers: { Nome: 'Arthur', Animal: 'Arara' } },
+      }).ok,
+      true,
+    );
+    assert.equal(h2.getHostState().stoppedByPlayerId, 'p1');
+    assert.equal(h2.getHostState().phase, StopPhase.COLLECTING);
+
+    // p3 has an in-flight SYNC_DRAFT arriving during COLLECTING
+    assert.equal(
+      h2.room.handleModeAction('p3', {
+        type: 'SYNC_DRAFT',
+        payload: { answers: { Nome: 'Amanda', Animal: '' } },
+      }).ok,
+      true,
+    );
+    assert.equal(
+      h2.room.handleModeAction('p3', {
+        type: 'FINALIZE_DRAFT',
+        payload: {},
+      }).ok,
+      true,
+    );
     assert.equal(h2.getHostState().phase, StopPhase.AUDITING);
     assert.deepEqual(
       h2.getHostState().auditEntries.map((e) => e.answer),
-      ['Alice', 'Arthur'],
+      ['Alice', 'Amanda', 'Arthur'],
     );
   });
 
@@ -142,6 +301,8 @@ describe('StopModeEngine', () => {
       payload: { answers: { Nome: 'álvaro', Animal: '' } },
     });
     h.room.handleModeAction('p1', { type: 'CALL_STOP' });
+    h.room.handleModeAction('p2', { type: 'FINALIZE_DRAFT', payload: {} });
+    h.room.handleModeAction('p3', { type: 'FINALIZE_DRAFT', payload: {} });
 
     const nomeEntries = h.getHostState().auditEntries;
     // Strictly anonymous: no playerId or playerName leaked
@@ -217,6 +378,7 @@ describe('StopModeEngine', () => {
     });
     h.room.startGame();
     h.room.handleModeAction('p1', { type: 'CALL_STOP' });
+    h.clock.advance(1_500);
 
     assert.equal(h.getHostState().phase, StopPhase.AUDITING);
     assert.equal(h.getHostState().auditCategoryIndex, 0);

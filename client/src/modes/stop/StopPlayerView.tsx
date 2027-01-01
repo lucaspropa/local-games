@@ -10,6 +10,8 @@ import {
 import { PlayerQueueList } from '../../components/PlayerQueueList.tsx';
 import { useCountdown } from '../../hooks/useCountdown.ts';
 
+const SYNC_INTERVAL_MS = 200;
+
 interface StopPlayerViewProps {
   playerId: string;
   players: RoomPlayer[];
@@ -23,7 +25,11 @@ interface StopPlayerViewProps {
   ) => void;
 }
 
-export function StopPlayerView({
+export function StopPlayerView(props: StopPlayerViewProps) {
+  return <StopRoundView key={props.modeState.roundNumber} {...props} />;
+}
+
+function StopRoundView({
   playerId,
   players,
   config,
@@ -34,70 +40,126 @@ export function StopPlayerView({
   const [draft, setDraft] = useState<Record<string, string>>(() => ({ ...modeState.myDraft }));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [trackedRound, setTrackedRound] = useState(modeState.roundNumber);
+
+  const draftRef = useRef<Record<string, string>>({ ...modeState.myDraft });
+  const hasLocalEditsRef = useRef(false);
+  const finalizedAckedRef = useRef(false);
+  const lastSyncSentAtRef = useRef(0);
   const syncTimerRef = useRef<number | null>(null);
 
   const durationSec =
     modeState.phase === StopPhase.WRITING
       ? config.roundDurationSec
-      : modeState.phase === StopPhase.AUDITING
-        ? config.auditCategoryDurationSec
-        : 8;
+      : modeState.phase === StopPhase.COLLECTING
+        ? 2
+        : modeState.phase === StopPhase.AUDITING
+          ? config.auditCategoryDurationSec
+          : 8;
   const countdown = useCountdown(modeState.phaseEndsAt, durationSec);
+
+  const clearSyncTimer = () => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     return () => {
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current);
-      }
+      clearSyncTimer();
     };
   }, []);
 
-  if (trackedRound !== modeState.roundNumber) {
-    setTrackedRound(modeState.roundNumber);
-    setDraft({ ...modeState.myDraft });
-    setErrorMsg(null);
-    setSubmitting(false);
-  }
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (
+        document.visibilityState === 'hidden' &&
+        connected &&
+        modeState.phase === StopPhase.WRITING &&
+        hasLocalEditsRef.current
+      ) {
+        clearSyncTimer();
+        lastSyncSentAtRef.current = Date.now();
+        onAction('SYNC_DRAFT', { answers: { ...draftRef.current } });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [connected, modeState.phase, onAction]);
 
-  const me = players.find((p) => p.id === playerId) ?? null;
-  const auditConfirmed = me?.status === 'confirmed';
-  const currentCategory = modeState.categories[modeState.auditCategoryIndex] ?? '';
-  const allFilled = modeState.categories.every((cat) => (draft[cat] ?? '').trim().length > 0);
-  const canCallStop =
-    allFilled ||
-    (modeState.stopAvailableAt !== null &&
-      countdown.remainingMs <= (config.roundDurationSec - config.minStopDelaySec) * 1000);
-
-  const flushDraft = (latestDraft: Record<string, string>) => {
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = null;
+  useEffect(() => {
+    if (connected && modeState.phase === StopPhase.WRITING && hasLocalEditsRef.current) {
+      clearSyncTimer();
+      lastSyncSentAtRef.current = Date.now();
+      onAction('SYNC_DRAFT', { answers: { ...draftRef.current } });
     }
-    onAction('SYNC_DRAFT', { answers: latestDraft });
+  }, [connected, modeState.phase, onAction]);
+
+  useEffect(() => {
+    if (modeState.phase !== StopPhase.COLLECTING) {
+      return;
+    }
+    clearSyncTimer();
+    if (!connected || finalizedAckedRef.current) {
+      return;
+    }
+    if (modeState.stoppedByPlayerId === playerId) {
+      finalizedAckedRef.current = true;
+      return;
+    }
+
+    const payload = hasLocalEditsRef.current ? { answers: { ...draftRef.current } } : {};
+    onAction('FINALIZE_DRAFT', payload, (res) => {
+      if (res.ok) {
+        finalizedAckedRef.current = true;
+      }
+    });
+  }, [connected, modeState.phase, modeState.stoppedByPlayerId, playerId, onAction]);
+
+  const flushDraft = () => {
+    clearSyncTimer();
+    if (!connected || modeState.phase !== StopPhase.WRITING || !hasLocalEditsRef.current) {
+      return;
+    }
+    lastSyncSentAtRef.current = Date.now();
+    onAction('SYNC_DRAFT', { answers: { ...draftRef.current } });
+  };
+
+  const scheduleDraftSync = () => {
+    if (!connected || modeState.phase !== StopPhase.WRITING) {
+      return;
+    }
+    const elapsed = Date.now() - lastSyncSentAtRef.current;
+    if (elapsed >= SYNC_INTERVAL_MS) {
+      clearSyncTimer();
+      lastSyncSentAtRef.current = Date.now();
+      onAction('SYNC_DRAFT', { answers: { ...draftRef.current } });
+      return;
+    }
+    if (syncTimerRef.current === null) {
+      syncTimerRef.current = window.setTimeout(() => {
+        syncTimerRef.current = null;
+        lastSyncSentAtRef.current = Date.now();
+        onAction('SYNC_DRAFT', { answers: { ...draftRef.current } });
+      }, SYNC_INTERVAL_MS - elapsed);
+    }
   };
 
   const handleDraftChange = (category: string, value: string) => {
-    const next = { ...draft, [category]: value };
+    const next = { ...draftRef.current, [category]: value };
+    draftRef.current = next;
+    hasLocalEditsRef.current = true;
     setDraft(next);
-
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current);
-    }
-    syncTimerRef.current = window.setTimeout(() => {
-      syncTimerRef.current = null;
-      onAction('SYNC_DRAFT', { answers: next });
-    }, 200);
+    scheduleDraftSync();
   };
 
   const handleCallStop = () => {
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = null;
-    }
+    clearSyncTimer();
     setErrorMsg(null);
     setSubmitting(true);
-    onAction('CALL_STOP', { answers: draft }, (res) => {
+    onAction('CALL_STOP', { answers: { ...draftRef.current } }, (res) => {
       setSubmitting(false);
       if (!res.ok && res.error) setErrorMsg(res.error);
     });
@@ -119,6 +181,17 @@ export function StopPlayerView({
     });
   };
 
+  const me = players.find((p) => p.id === playerId) ?? null;
+  const auditConfirmed = me?.status === 'confirmed';
+  const currentCategory = modeState.categories[modeState.auditCategoryIndex] ?? '';
+  const allFilled = modeState.categories.every((cat) => (draft[cat] ?? '').trim().length > 0);
+  const canCallStop =
+    allFilled ||
+    (modeState.stopAvailableAt !== null &&
+      countdown.remainingMs <= (config.roundDurationSec - config.minStopDelaySec) * 1000);
+  const stoppedByPlayer = modeState.stoppedByPlayerId
+    ? (players.find((p) => p.id === modeState.stoppedByPlayerId) ?? null)
+    : null;
   const mySummary = modeState.roundSummary.find((s) => s.playerId === playerId) ?? null;
 
   return (
@@ -164,7 +237,7 @@ export function StopPlayerView({
                   placeholder={`Com a letra ${modeState.letter}...`}
                   value={draft[category] ?? ''}
                   onChange={(e) => handleDraftChange(category, e.target.value)}
-                  onBlur={() => flushDraft(draft)}
+                  onBlur={flushDraft}
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-medium text-white placeholder-slate-600 outline-none focus:border-amber-400"
                 />
               </div>
@@ -180,6 +253,25 @@ export function StopPlayerView({
             <Hand className="h-6 w-6" />
             STOP!
           </button>
+        </section>
+      )}
+
+      {modeState.phase === StopPhase.COLLECTING && (
+        <section className="flex flex-1 flex-col items-center justify-center gap-4">
+          <div className="w-full rounded-3xl border-2 border-rose-400/60 bg-rose-950/30 p-6 text-center shadow-2xl">
+            <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-500 text-white shadow-lg shadow-rose-500/30">
+              <Hand className="h-8 w-8" />
+            </div>
+            <p className="text-xs font-bold uppercase tracking-widest text-rose-300">
+              Rodada {modeState.roundNumber}/{modeState.totalRounds} · Letra {modeState.letter}
+            </p>
+            <h1 className="mt-1 text-2xl font-black text-white">
+              {stoppedByPlayer ? `STOP! ${stoppedByPlayer.name} pediu STOP!` : 'Tempo esgotado!'}
+            </h1>
+            <p className="mt-2 text-sm text-slate-300">
+              Registrando as respostas de todos os jogadores...
+            </p>
+          </div>
         </section>
       )}
 
