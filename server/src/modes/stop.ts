@@ -23,6 +23,7 @@ import type {
 const ALL_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 const RARE_LETTERS = new Set(['K', 'W', 'Y']);
 const ROUND_SUMMARY_DURATION_SEC = 8;
+const COLLECTING_DURATION_MS = 1500;
 
 function isValidIntInRange(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
@@ -51,6 +52,7 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
   private stoppedByPlayerId: string | null = null;
 
   private drafts = new Map<string, Record<string, string>>();
+  private finalizedPlayers = new Set<string>();
   private auditCategoryIndex = 0;
   // category -> answerKey (trimmed exact string) -> set of contesting playerIds
   private contests = new Map<string, Map<string, Set<string>>>();
@@ -164,6 +166,8 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     switch (action.type) {
       case 'SYNC_DRAFT':
         return this.syncDraft(playerId, payload.answers);
+      case 'FINALIZE_DRAFT':
+        return this.finalizeDraft(playerId, payload.answers);
       case 'CALL_STOP':
         return this.callStop(playerId, payload.answers);
       case 'TOGGLE_CONTEST': {
@@ -188,7 +192,7 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
           return { ok: false, error: 'A escrita já foi encerrada.' };
         }
         this.stoppedByPlayerId = null;
-        this.enterAuditingPhase();
+        this.enterCollectingPhase(null);
         return { ok: true };
       case 'HOST_ADVANCE_AUDIT':
         if (this.phase !== StopPhase.AUDITING) {
@@ -211,6 +215,9 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     if (!this.active) return;
     if (!this.players.some((p) => p.id === player.id)) {
       this.players.push({ ...player });
+      if (this.phase === StopPhase.COLLECTING) {
+        this.finalizedPlayers.add(player.id);
+      }
     }
   }
 
@@ -219,6 +226,7 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
 
     this.players = remainingPlayers.map((p) => ({ ...p }));
     this.drafts.delete(playerId);
+    this.finalizedPlayers.delete(playerId);
     this.auditConfirmed.delete(playerId);
 
     for (const categoryMap of this.contests.values()) {
@@ -231,6 +239,14 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
       const cb = this.callbacks;
       this.cleanup();
       cb?.returnToLobby();
+      return;
+    }
+
+    if (
+      this.phase === StopPhase.COLLECTING &&
+      this.players.every((p) => this.finalizedPlayers.has(p.id))
+    ) {
+      this.enterAuditingPhase();
       return;
     }
 
@@ -250,6 +266,8 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     for (const p of this.players) {
       if (this.phase === StopPhase.WRITING) {
         statuses[p.id] = 'waiting';
+      } else if (this.phase === StopPhase.COLLECTING) {
+        statuses[p.id] = this.finalizedPlayers.has(p.id) ? 'confirmed' : 'waiting';
       } else if (this.phase === StopPhase.AUDITING) {
         statuses[p.id] = this.auditConfirmed.has(p.id) ? 'confirmed' : 'waiting';
       } else {
@@ -279,6 +297,7 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     this.stopAvailableAt = null;
     this.stoppedByPlayerId = null;
     this.drafts.clear();
+    this.finalizedPlayers.clear();
     this.auditCategoryIndex = 0;
     this.contests.clear();
     this.auditConfirmed.clear();
@@ -290,7 +309,8 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     if (!this.active && this.roundNumber === 0) return null;
 
     const myDraft =
-      playerId && this.phase === StopPhase.WRITING
+      playerId &&
+      (this.phase === StopPhase.WRITING || this.phase === StopPhase.COLLECTING)
         ? { ...(this.drafts.get(playerId) ?? {}) }
         : {};
 
@@ -326,7 +346,10 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
   }
 
   private syncDraft(playerId: string, rawAnswers: unknown): ActionResult {
-    if (this.phase !== StopPhase.WRITING) {
+    const canSync =
+      this.phase === StopPhase.WRITING ||
+      (this.phase === StopPhase.COLLECTING && !this.finalizedPlayers.has(playerId));
+    if (!canSync) {
       return { ok: false, error: 'O tempo de escrita já encerrou.' };
     }
     const cleaned = this.sanitizeAnswers(rawAnswers);
@@ -337,7 +360,35 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     return { ok: true };
   }
 
+  private finalizeDraft(playerId: string, rawAnswers: unknown): ActionResult {
+    if (this.phase !== StopPhase.COLLECTING) {
+      return { ok: false, error: 'A coleta de respostas já foi encerrada.' };
+    }
+    if (this.finalizedPlayers.has(playerId)) {
+      return { ok: true };
+    }
+
+    if (rawAnswers !== undefined) {
+      const cleaned = this.sanitizeAnswers(rawAnswers);
+      if (!cleaned) {
+        return { ok: false, error: 'Respostas inválidas.' };
+      }
+      this.drafts.set(playerId, cleaned);
+    }
+
+    this.finalizedPlayers.add(playerId);
+    if (this.players.every((p) => this.finalizedPlayers.has(p.id))) {
+      this.enterAuditingPhase();
+    } else {
+      this.callbacks?.emitState();
+    }
+    return { ok: true };
+  }
+
   private callStop(playerId: string, rawAnswers: unknown): ActionResult {
+    if (this.phase === StopPhase.COLLECTING) {
+      return this.finalizeDraft(playerId, rawAnswers);
+    }
     if (this.phase !== StopPhase.WRITING) {
       return { ok: false, error: 'A escrita já foi encerrada.' };
     }
@@ -364,7 +415,7 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     }
 
     this.stoppedByPlayerId = playerId;
-    this.enterAuditingPhase();
+    this.enterCollectingPhase(playerId);
     return { ok: true };
   }
 
@@ -450,6 +501,7 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
     this.letter = this.pickNextLetter();
     this.stoppedByPlayerId = null;
     this.drafts.clear();
+    this.finalizedPlayers.clear();
     this.contests.clear();
     this.auditConfirmed.clear();
     this.auditCategoryIndex = 0;
@@ -465,14 +517,39 @@ export class StopModeEngine implements GameModeEngine<StopConfig, StopModeState>
       this.phaseTimer = null;
       if (this.phase === StopPhase.WRITING) {
         this.stoppedByPlayerId = null;
-        this.enterAuditingPhase();
+        this.enterCollectingPhase(null);
       }
     }, durationMs);
+  }
+
+  private enterCollectingPhase(callerId: string | null): void {
+    this.clearPhaseTimer();
+    this.phase = StopPhase.COLLECTING;
+    this.stopAvailableAt = null;
+    this.finalizedPlayers.clear();
+    if (callerId) {
+      this.finalizedPlayers.add(callerId);
+    }
+
+    if (this.players.every((p) => this.finalizedPlayers.has(p.id))) {
+      this.enterAuditingPhase();
+      return;
+    }
+
+    this.phaseEndsAt = this.deps.now() + COLLECTING_DURATION_MS;
+    this.phaseTimer = this.deps.setTimer(() => {
+      this.phaseTimer = null;
+      if (this.phase === StopPhase.COLLECTING) {
+        this.enterAuditingPhase();
+      }
+    }, COLLECTING_DURATION_MS);
+    this.callbacks?.emitState();
   }
 
   private enterAuditingPhase(): void {
     this.phase = StopPhase.AUDITING;
     this.stopAvailableAt = null;
+    this.finalizedPlayers.clear();
     this.auditCategoryIndex = 0;
     this.auditConfirmed.clear();
     this.startAuditCategoryTimer();

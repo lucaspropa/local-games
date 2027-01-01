@@ -182,7 +182,11 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
 
   const sendModeAction = useCallback(
     (type: string, payload?: unknown, ack?: (res: ActionResult) => void) => {
-      socketRef.current?.emit('mode:action', { playerId, type, payload }, ack);
+      if (ack) {
+        socketRef.current?.emit('mode:action', { playerId, type, payload }, ack);
+      } else {
+        socketRef.current?.emit('mode:action', { playerId, type, payload });
+      }
     },
     [playerId],
   );

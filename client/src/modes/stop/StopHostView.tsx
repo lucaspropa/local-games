@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock, FastForward, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, FastForward, Hand, Users } from 'lucide-react';
 import {
   StopPhase,
   type RoomPlayer,
@@ -26,11 +26,16 @@ export function StopHostView({
   const durationSec =
     modeState.phase === StopPhase.WRITING
       ? config.roundDurationSec
-      : modeState.phase === StopPhase.AUDITING
-        ? config.auditCategoryDurationSec
-        : 8;
+      : modeState.phase === StopPhase.COLLECTING
+        ? 2
+        : modeState.phase === StopPhase.AUDITING
+          ? config.auditCategoryDurationSec
+          : 8;
   const countdown = useCountdown(modeState.phaseEndsAt, durationSec);
   const currentCategory = modeState.categories[modeState.auditCategoryIndex] ?? '';
+  const stoppedByPlayer = modeState.stoppedByPlayerId
+    ? (players.find((p) => p.id === modeState.stoppedByPlayerId) ?? null)
+    : null;
 
   return (
     <>
@@ -75,6 +80,23 @@ export function StopHostView({
               </span>
             ))}
           </div>
+        </section>
+      )}
+
+      {modeState.phase === StopPhase.COLLECTING && (
+        <section className="flex flex-col items-center gap-3 rounded-3xl border-2 border-rose-400/60 bg-rose-950/30 p-8 text-center shadow-2xl">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-500 text-white shadow-lg shadow-rose-500/30">
+            <Hand className="h-8 w-8" />
+          </div>
+          <p className="text-xs font-bold uppercase tracking-widest text-rose-300">
+            Rodada {modeState.roundNumber} / {modeState.totalRounds} · Letra {modeState.letter}
+          </p>
+          <h2 className="text-3xl font-black text-white">
+            {stoppedByPlayer ? `STOP! ${stoppedByPlayer.name} pediu STOP!` : 'Tempo esgotado!'}
+          </h2>
+          <p className="text-sm text-slate-300">
+            Registrando as respostas de todos os jogadores...
+          </p>
         </section>
       )}
 

@@ -158,6 +158,7 @@ export const STOP_PRESETS: readonly StopPreset[] = [
 
 export const StopPhase = {
   WRITING: 'WRITING',
+  COLLECTING: 'COLLECTING',
   AUDITING: 'AUDITING',
   ROUND_SUMMARY: 'ROUND_SUMMARY',
 } as const;
