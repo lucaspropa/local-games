@@ -1,3 +1,6 @@
+import type { RogueliteConfig, RogueliteModeState } from './roguelite.js';
+import type { TetrizConfig, TetrizModeState } from './tetriz.js';
+
 export const GameModeId = {
   MASTER: 'MASTER',
   STOP: 'STOP',
@@ -6,6 +9,8 @@ export const GameModeId = {
   NEVER_HAVE_I_EVER: 'NEVER_HAVE_I_EVER',
   IMPOSTOR: 'IMPOSTOR',
   WAVELENGTH: 'WAVELENGTH',
+  TETRIZ: 'TETRIZ',
+  ROGUELITE: 'ROGUELITE',
 } as const;
 
 export type GameModeId = (typeof GameModeId)[keyof typeof GameModeId];
@@ -59,6 +64,18 @@ export const GAME_MODES: readonly GameModeInfo[] = [
     name: 'Sintonia',
     shortDescription: 'Escala de 0 a 100 com dicas e palpites por slider.',
     minPlayers: 2,
+  },
+  {
+    id: GameModeId.TETRIZ,
+    name: 'Tetriz Arena',
+    shortDescription: 'Solo ou duelo com linhas de lixo, combos e contra-ataques.',
+    minPlayers: 1,
+  },
+  {
+    id: GameModeId.ROGUELITE,
+    name: 'Legião Infinita',
+    shortDescription: 'Roguelite + Autochess solo, co-op ou versus com código de save.',
+    minPlayers: 1,
   },
 ] as const;
 
@@ -474,7 +491,9 @@ export type AnyModeConfig =
   | MostLikelyConfig
   | NeverHaveIEverConfig
   | ImpostorConfig
-  | WavelengthConfig;
+  | WavelengthConfig
+  | TetrizConfig
+  | RogueliteConfig;
 
 export type AnyModeState =
   | MasterModeState
@@ -483,7 +502,13 @@ export type AnyModeState =
   | MostLikelyModeState
   | NeverHaveIEverModeState
   | ImpostorModeState
-  | WavelengthModeState;
+  | WavelengthModeState
+  | TetrizModeState
+  | RogueliteModeState;
+
+export * from './tetriz.js';
+export * from './roguelite.js';
+export * from './rogueliteSaveCode.js';
 
 export interface RoomState {
   selectedMode: GameModeId;

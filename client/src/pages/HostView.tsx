@@ -25,9 +25,11 @@ import {
   type MostLikelyConfig,
   type NetworkInfo,
   type NeverHaveIEverConfig,
+  type RogueliteConfig,
   type RoomPlayer,
   type RoomState,
   type StopConfig,
+  type TetrizConfig,
   type WavelengthConfig,
 } from '@local-games/shared';
 import { HostPinGate } from '../components/HostPinGate.tsx';
@@ -42,7 +44,9 @@ import { ImpostorHostView } from '../modes/impostor/ImpostorHostView.tsx';
 import { MasterHostView } from '../modes/master/MasterHostView.tsx';
 import { MostLikelyHostView } from '../modes/mostLikely/MostLikelyHostView.tsx';
 import { NeverHaveIEverHostView } from '../modes/neverHaveIEver/NeverHaveIEverHostView.tsx';
+import { RogueliteHostView } from '../modes/roguelite/RogueliteHostView.tsx';
 import { StopHostView } from '../modes/stop/StopHostView.tsx';
+import { TetrizHostView } from '../modes/tetriz/TetrizHostView.tsx';
 import { WavelengthHostView } from '../modes/wavelength/WavelengthHostView.tsx';
 import { WhoAmIHostView } from '../modes/whoAmI/WhoAmIHostView.tsx';
 
@@ -335,8 +339,8 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
         <div className="mx-auto flex max-w-6xl flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="hidden text-sm text-slate-400 md:block">
             {roomState.players.length < minPlayers
-              ? `Aguardando pelo menos ${minPlayers} jogadores para ${selectedModeInfo?.name ?? 'iniciar'}.`
-              : `${roomState.players.length} jogadores prontos · ${selectedModeInfo?.name ?? ''}`}
+              ? `Aguardando pelo menos ${minPlayers} ${minPlayers === 1 ? 'jogador' : 'jogadores'} para ${selectedModeInfo?.name ?? 'iniciar'}.`
+              : `${roomState.players.length} ${roomState.players.length === 1 ? 'jogador pronto' : 'jogadores prontos'} · ${selectedModeInfo?.name ?? ''}`}
           </div>
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <button
@@ -620,6 +624,26 @@ export function HostView({ onSwitchToPlayer }: HostViewProps) {
             <WavelengthHostView
               players={roomState.players}
               config={roomState.modeConfig as WavelengthConfig}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+              onHostAction={handleHostModeAction}
+            />
+          )}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.TETRIZ && (
+            <TetrizHostView
+              players={roomState.players}
+              config={roomState.modeConfig as TetrizConfig}
+              modeState={modeState}
+              onSelectPlayer={setSelectedPlayer}
+              onHostAction={handleHostModeAction}
+            />
+          )}
+
+          {!roomState.isGameOver && modeState?.mode === GameModeId.ROGUELITE && (
+            <RogueliteHostView
+              players={roomState.players}
+              config={roomState.modeConfig as RogueliteConfig}
               modeState={modeState}
               onSelectPlayer={setSelectedPlayer}
               onHostAction={handleHostModeAction}
