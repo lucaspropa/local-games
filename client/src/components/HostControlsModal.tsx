@@ -92,7 +92,7 @@ export function HostControlsModal({
               </button>
               {roomState.players.length < minPlayers && (
                 <p className="text-center text-xs text-slate-400">
-                  É necessário pelo menos {minPlayers} jogadores para este modo.
+                  É necessário pelo menos {minPlayers} {minPlayers === 1 ? 'jogador' : 'jogadores'} para este modo.
                 </p>
               )}
             </>

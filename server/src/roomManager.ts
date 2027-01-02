@@ -279,7 +279,7 @@ export class RoomManager {
     if (this.players.length < engine.minPlayers) {
       return {
         ok: false,
-        error: `É necessário pelo menos ${engine.minPlayers} jogadores para iniciar.`,
+        error: `É necessário pelo menos ${engine.minPlayers} ${engine.minPlayers === 1 ? 'jogador' : 'jogadores'} para iniciar.`,
       };
     }
 
