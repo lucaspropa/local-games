@@ -6,6 +6,7 @@ import {
   Monitor,
   Play,
   QrCode,
+  Save,
   Settings2,
   Trophy,
   UserCog,
@@ -22,9 +23,11 @@ import {
   type ActionResult,
   type MasterConfig,
   type NetworkInfo,
+  type RogueliteConfig,
   type RoomPlayer,
   type RoomState,
   type StopConfig,
+  type TetrizConfig,
 } from '@local-games/shared';
 import { HostControlsModal } from '../components/HostControlsModal.tsx';
 import { KickDialog } from '../components/KickDialog.tsx';
@@ -41,7 +44,10 @@ import { ImpostorPlayerView } from '../modes/impostor/ImpostorPlayerView.tsx';
 import { MasterPlayerView } from '../modes/master/MasterPlayerView.tsx';
 import { MostLikelyPlayerView } from '../modes/mostLikely/MostLikelyPlayerView.tsx';
 import { NeverHaveIEverPlayerView } from '../modes/neverHaveIEver/NeverHaveIEverPlayerView.tsx';
+import { RoguelitePlayerView } from '../modes/roguelite/RoguelitePlayerView.tsx';
+import { RogueliteSaveModal } from '../modes/roguelite/RogueliteSaveModal.tsx';
 import { StopPlayerView } from '../modes/stop/StopPlayerView.tsx';
+import { TetrizPlayerView } from '../modes/tetriz/TetrizPlayerView.tsx';
 import { WavelengthPlayerView } from '../modes/wavelength/WavelengthPlayerView.tsx';
 import { WhoAmIPlayerView } from '../modes/whoAmI/WhoAmIPlayerView.tsx';
 
@@ -77,6 +83,22 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
 
   // Scoreboard modal (for all players)
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
+  const [rogueliteSaveOpen, setRogueliteSaveOpen] = useState(false);
+
+  const rogueliteExportCode =
+    roomState.modeState?.mode === GameModeId.ROGUELITE
+      ? roomState.modeState.myExportCode
+      : null;
+
+  useEffect(() => {
+    if (roomState.isGameOver && rogueliteExportCode) {
+      try {
+        window.localStorage.setItem('local-games:roguelite-save-v1', rogueliteExportCode);
+      } catch {
+        // Ignore storage errors (private browsing / quota)
+      }
+    }
+  }, [roomState.isGameOver, rogueliteExportCode]);
 
   // Integrated Host controls (only when authenticated via PIN in sessionStorage)
   const [isHostAuthorized, setIsHostAuthorized] = useState(false);
@@ -615,7 +637,7 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
                   </button>
                   {roomState.players.length < minPlayers && (
                     <p className="text-xs text-slate-400">
-                      Aguardando pelo menos {minPlayers} jogadores para iniciar.
+                      Aguardando pelo menos {minPlayers} {minPlayers === 1 ? 'jogador' : 'jogadores'} para iniciar.
                     </p>
                   )}
                 </div>
@@ -665,6 +687,16 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
               </p>
             )}
             <p className="mt-4 font-mono text-4xl font-black text-white">{me?.score ?? 0} pts</p>
+            {rogueliteExportCode && (
+              <button
+                type="button"
+                onClick={() => setRogueliteSaveOpen(true)}
+                className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-indigo-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400"
+              >
+                <Save className="h-4 w-4" />
+                Salvar / Copiar Código de Progresso
+              </button>
+            )}
             <p className="mt-4 text-xs text-slate-400">
               Aguarde o Host iniciar uma nova partida ou voltar ao lobby.
             </p>
@@ -744,6 +776,28 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
             onAction={sendModeAction}
           />
         )}
+
+        {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.TETRIZ && (
+          <TetrizPlayerView
+            playerId={playerId}
+            players={roomState.players}
+            config={roomState.modeConfig as TetrizConfig}
+            modeState={modeState}
+            connected={connected}
+            onAction={sendModeAction}
+          />
+        )}
+
+        {!isLobby && !roomState.isGameOver && modeState?.mode === GameModeId.ROGUELITE && (
+          <RoguelitePlayerView
+            playerId={playerId}
+            players={roomState.players}
+            config={roomState.modeConfig as RogueliteConfig}
+            modeState={modeState}
+            connected={connected}
+            onAction={sendModeAction}
+          />
+        )}
       </main>
 
       <ScoreboardModal
@@ -751,6 +805,13 @@ export function PlayerView({ onSwitchToHost }: PlayerViewProps) {
         roomState={roomState}
         highlightPlayerId={playerId}
         onClose={() => setScoreboardOpen(false)}
+      />
+
+      <RogueliteSaveModal
+        open={rogueliteSaveOpen && rogueliteExportCode !== null}
+        exportCode={rogueliteExportCode}
+        canImport={false}
+        onClose={() => setRogueliteSaveOpen(false)}
       />
 
       {renderHostModals()}

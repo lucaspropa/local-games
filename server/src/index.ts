@@ -12,7 +12,9 @@ import { ImpostorModeEngine } from './modes/impostor.js';
 import { MasterModeEngine } from './modes/master.js';
 import { MostLikelyModeEngine } from './modes/mostLikely.js';
 import { NeverHaveIEverModeEngine } from './modes/neverHaveIEver.js';
+import { RogueliteModeEngine } from './modes/roguelite.js';
 import { StopModeEngine } from './modes/stop.js';
+import { TetrizModeEngine } from './modes/tetriz.js';
 import { WavelengthModeEngine } from './modes/wavelength.js';
 import { WhoAmIModeEngine } from './modes/whoAmI.js';
 import type { ModeRuntimeDeps } from './modes/types.js';
@@ -91,6 +93,8 @@ const roomManager = new RoomManager({
     new NeverHaveIEverModeEngine(runtimeDeps),
     new ImpostorModeEngine(runtimeDeps),
     new WavelengthModeEngine(runtimeDeps),
+    new TetrizModeEngine(runtimeDeps),
+    new RogueliteModeEngine(runtimeDeps),
   ],
   onStateChange: () => {
     socketBridge.broadcastState();
